@@ -32,8 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one call, as the console does, and takes the policy type from how the tag
   is connected: tag policy for a Snowflake `governed` tag, pushdown policy
   for Snowflake native masking and for a Databricks governed tag. It
-  refuses a tag that isn't connected. `policy_type` and `database_ids` are
-  gone; `rules`, `active` and `platform` are new. Migration: drop
+  refuses a tag that isn't connected; a tag still connecting, or one that
+  failed to connect, gets a policy as in the console, with a `warning` in
+  the result. `policy_type` and `database_ids` are gone; `rules`,
+  `active` and `platform` are new. Migration: drop
   `policy_type` and `database_ids`, connect the tag first, and pass the
   rules to `create_policy` instead of a following `add_rules`.
 - **Breaking:** `connect_tag` takes `data_source` instead of
@@ -49,9 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before. It also refuses a rule for a role and tag value the policy
   already has, which the API would replace whole, and a call while the
   policy is pending; `delete_rule` refuses that too, and deletes through
-  the same batch call as the console. Migration: send more than 99 rules in several calls,
-  waiting for `get_policy` to show SUCCESS in between; use `update_rule`
-  to change an existing rule.
+  the same batch call as the console. Migration: send more than 99 rules
+  in several calls, waiting for `get_policy` to show SUCCESS in between;
+  use `update_rule` to change an existing rule.
 - **Breaking:** `update_rule` no longer takes `role` or `tag_value`. The
   API ignored them, so the call reported success without making that
   change. It now sends the whole rule with the change, as the console

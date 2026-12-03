@@ -134,7 +134,7 @@ def _unready(items: list[dict], platform: str) -> list[str]:
         if item.get("masking_failed"):
             error = (item["masking_failed"].get("error") or {}).get("message")
             states.append("failed to connect" + (f" ({error})" if error else ""))
-        elif item.get("masking_pending") or not item.get("masking_applied"):
+        elif item.get("masking_pending"):
             states.append("still connecting")
     return states
 
@@ -592,7 +592,8 @@ def register(mcp: FastMCP) -> None:
         """
         record = await _policy(policy_id)
         _check_settled(policy_id, record)
-        data = {"rules": [{"action": "DELETE", "rule_id": rule_id}]}
+        data = {"rules": [{"action": "DELETE",
+                           "rule_id": urllib.parse.unquote(rule_id)}]}
         response = _check(
             await policy.batch(policy_id, data, get_settings().auth),
             "delete the rule")

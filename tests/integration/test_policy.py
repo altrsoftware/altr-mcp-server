@@ -258,11 +258,16 @@ async def test_create_policy_warns_when_the_tag_has_not_applied(
     assert warning in result["data"]["warning"]
 
 
+@pytest.mark.parametrize("others", [
+    [], [{"tag_name": "PII", "database_type_enum": 9}],
+    [_tag("masking_pending", database_type=24)]])
 async def test_create_policy_has_no_warning_for_an_applied_tag(
-        httpx_mock: HTTPXMock, test_env, mcp):
-    _tags(httpx_mock, _tag())
+        httpx_mock: HTTPXMock, test_env, mcp, others):
+    """Unconnected entries and the other platform don't make a warning."""
+    _tags(httpx_mock, _tag(), *others)
     _created(httpx_mock)
-    result = await (await get_tool(mcp, "create_policy"))(tag="PII")
+    result = await (await get_tool(mcp, "create_policy"))(
+        tag="PII", platform="snowflake")
     assert "warning" not in result["data"]
 
 
@@ -627,6 +632,15 @@ async def test_delete_rule_sends_a_batch_delete(httpx_mock: HTTPXMock, test_env,
     assert result["success"] is True
     assert _sent(httpx_mock, "PATCH") == [
         {"rules": [{"action": "DELETE", "rule_id": "TAG#p1#ROLE#x"}]}]
+
+
+async def test_delete_rule_decodes_an_encoded_rule_id(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _policy(httpx_mock)
+    _batch(httpx_mock)
+    await (await get_tool(mcp, "delete_rule"))(
+        policy_id="TAG#p1", rule_id="TAG%23p1%23ROLE%23x")
+    assert _sent(httpx_mock, "PATCH")[0]["rules"][0]["rule_id"] == "TAG#p1#ROLE#x"
 
 
 async def test_delete_rule_waits_for_a_pending_policy(
