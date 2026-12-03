@@ -11,106 +11,78 @@ logger = structlog.get_logger(__name__)
 _supported_masks: dict[tuple[str, str | None], frozenset[int]] = {}
 
 
-def _next_key(page: dict, params: dict):
-    """The key for the page after this one, or None after the last page.
+def _encode(policy_id: str) -> str:
+    return urllib.parse.quote(urllib.parse.unquote(policy_id), safe='')
 
-    A failed first page reads as an empty listing, as it always has. A failed
-    later page or a repeated key raises, since the pages so far are only part
-    of the listing.
+
+def _policy_url(policy_id: str | None = None) -> str:
+    url = f"{get_settings().altr_api_base_url}/v1/unified-policy/management/policy"
+    return url if policy_id is None else f"{url}/{_encode(policy_id)}"
+
+
+async def _drain(url: str, params: dict, auth, collect) -> dict | None:
+    """Page through a listing, handing each page's data to collect.
+
+    Returns the first failed response, or None once the listing ends.
     """
-    sent = params.get("exclusive_start_key")
-    what = f"{params['policy_type']} policies" if params.get("policy_type") else "Listing"
-    if page.get("success") is False:
-        if sent is None:
+    params = dict(params)
+    while True:
+        page = await api.request("GET", url, auth, params)
+        if page.get("success") is False:
+            return page
+        data = page.get("data") or {}
+        collect(data)
+        key = data.get("last_evaluated_key")
+        if not key:
             return None
-        # Not the message: httpx's names the URL, query string and all.
-        status = page.get("status_code")
-        reason = f"HTTP {status}" if status else "the request failed"
-        raise ValueError(f"{what} stopped after a partial result: {reason}.")
-    key = (page.get("data") or {}).get("last_evaluated_key")
-    if key is not None and key == sent:
-        raise ValueError(f"{what}: the API returned the paging key it was just sent.")
-    return key
+        if key == params.get("exclusive_start_key"):
+            return {"success": False,
+                    "message": "The API returned the paging key it was just sent."}
+        params["exclusive_start_key"] = key
 
 
-async def _paginate_altr_policy_request(url: str, params: dict, auth) -> dict:
-    method = "GET"
-    last_evaluated_key = {}
-    response = {"data": {"policies": []}}
-    while last_evaluated_key is not None:
-        temp_response = await api.request(method, url, auth, params)
-        last_evaluated_key = _next_key(temp_response, params)
-        params["exclusive_start_key"] = last_evaluated_key
-        response["data"]["policies"] += (temp_response.get(
-                "data") or {}).get("policies", [])
-    return response
+async def list_policies(params: dict, auth) -> dict:
+    policies: list = []
+    failed = await _drain(
+        _policy_url(), params, auth,
+        lambda data: policies.extend(data.get("policies") or []))
+    return failed or {"data": {"policies": policies}}
 
 
-async def _paginate_altr_rule_request(url: str, params: dict, auth) -> dict:
-    method = "GET"
-    last_evaluated_key = {}
-    response = {"data": {"items": {}}}
-    while last_evaluated_key is not None:
-        temp_response = await api.request(method, url, auth, params)
-        last_evaluated_key = _next_key(temp_response, params)
-        params["exclusive_start_key"] = last_evaluated_key
-        temp_items = (temp_response.get("data") or {}).get("items") or {}
-        if temp_items:
-            response["data"]["items"] = (
-                response["data"]["items"] | temp_items
-            )
-    return response
+async def get_policy(policy_id: str, auth) -> dict:
+    return await api.request("GET", _policy_url(policy_id), auth, {})
 
 
-async def make_altr_policy_request(params: dict, auth) -> dict:
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        "/v1/unified-policy/management/policy"
-    )
-    response = await _paginate_altr_policy_request(url, params, auth)
-    return response
+async def list_rules(policy_id: str, auth) -> dict:
+    """Every rule of a policy, grouped by rule_hash across all pages."""
+    items: dict = {}
+
+    def collect(data):
+        for group, rules in (data.get("items") or {}).items():
+            items.setdefault(group, []).extend(rules)
+
+    failed = await _drain(f"{_policy_url(policy_id)}/rules", {}, auth, collect)
+    return failed or {"data": {"items": items}}
 
 
-async def make_altr_rules_request(params: dict, policy_id: str, auth) -> dict:
-    decoded_policy_id = urllib.parse.unquote(policy_id)
-    encoded_policy_id = urllib.parse.quote(decoded_policy_id, safe='')
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        f"/v1/unified-policy/management/policy/{encoded_policy_id}/rules"
-    )
-    policy_response = await _paginate_altr_rule_request(url, params, auth)
-    return policy_response
+async def get_rule(policy_id: str, rule_id: str, auth) -> dict:
+    url = f"{_policy_url(policy_id)}/rules/{_encode(rule_id)}"
+    return await api.request("GET", url, auth, {})
 
 
-async def create_altr_policy(
-        params: dict,
-        auth,
-        tag: str,
-        policy_type: str = "TAG",
-        database_ids: list[int] | None = None):
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        "/v1/unified-policy/management/policy"
-    )
-    data: dict = {"identifier": tag, "type": policy_type}
-    if database_ids is not None:
-        data["database_ids"] = database_ids
-    response = await api.request("POST", url, auth, params, data)
-    policy_id = response.get("data", {}).get("policy_id")
-    if policy_id is None:
-        return {"error": response}
-    return policy_id
+async def create_policy_with_rules(data: dict, auth) -> dict:
+    return await api.request("POST", f"{_policy_url()}/withRules", auth, {}, data)
 
 
-async def delete_altr_policy(params: dict, auth, policy_id: str):
-    decoded_policy_id = urllib.parse.unquote(policy_id)
-    encoded_policy_id = urllib.parse.quote(decoded_policy_id, safe='')
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        f"/v1/unified-policy/management/policy/{encoded_policy_id}"
-    )
-    method = "DELETE"
-    return await api.request(method, url, auth, {})
+async def batch(policy_id: str, data: dict, auth) -> dict:
+    """PATCH rules/batch: up to 99 rule PUTs and DELETEs, applied together."""
+    url = f"{_policy_url(policy_id)}/rules/batch"
+    return await api.request("PATCH", url, auth, {}, data)
+
+
+async def delete_altr_policy(policy_id: str, auth, force: bool = False):
+    params = {"force-delete": "true"} if force else {}
+    return await api.request("DELETE", _policy_url(policy_id), auth, params)
 
 
 async def _paginate_altr_user_groups_request(
@@ -149,50 +121,6 @@ async def get_user_group_names(params: dict, auth) -> list:
     return await _paginate_altr_user_groups_request(url, params, auth)
 
 
-async def batch_add_rules(
-        auth,
-        policy_id: str,
-        rules: list[dict]
-        ) -> list[dict]:
-    """Add rules in batches of up to 99 via the PATCH batch endpoint.
-
-    Args:
-        auth: Authentication credentials.
-        policy_id: Raw (unencoded) policy ID.
-        rules: List of rule dicts, each with 'masking_policy', 'role',
-               'tag_value'.
-
-    Returns:
-        List of response dicts, one per batch.
-    """
-    decoded_policy_id = urllib.parse.unquote(policy_id)
-    encoded_policy_id = urllib.parse.quote(decoded_policy_id, safe='')
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        f"/v1/unified-policy/management/policy/"
-        f"{encoded_policy_id}/rules/batch"
-    )
-    method = "PATCH"
-    batch_size = 99
-    results = []
-
-    for i in range(0, len(rules), batch_size):
-        batch = rules[i:i + batch_size]
-        data = {
-            "rules": [
-                {
-                    "action": "PUT",
-                    "rule": rule,
-                }
-                for rule in batch
-            ]
-        }
-        response = await api.request(method, url, auth, {}, data)
-        results.append(response)
-
-    return results
-
-
 async def delete_altr_rule(
         params: dict, auth, policy_id: str, rule_id: str) -> dict:
     decoded_policy_id = urllib.parse.unquote(policy_id)
@@ -209,24 +137,6 @@ async def delete_altr_rule(
     method = "DELETE"
 
     return await api.request(method, url, auth, {})
-
-
-async def update_altr_rule(
-        auth, policy_id: str, rule_id: str, data: dict) -> dict:
-    decoded_policy_id = urllib.parse.unquote(policy_id)
-    encoded_policy_id = urllib.parse.quote(decoded_policy_id, safe='')
-
-    decoded_rule_id = urllib.parse.unquote(rule_id)
-    encoded_rule_id = urllib.parse.quote(decoded_rule_id, safe='')
-
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        f"/v1/unified-policy/management/policy/"
-        f"{encoded_policy_id}/rules/{encoded_rule_id}"
-    )
-    method = "PATCH"
-
-    return await api.request(method, url, auth, {}, data)
 
 
 async def get_supported_masking_types(params: dict, auth) -> dict:

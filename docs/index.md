@@ -7,8 +7,8 @@ Tools for managing data security on the ALTR platform.
 ## Domains
 
 - [Databases](databases.md) — Connect, manage, and monitor database connections (8 tools)
-- [Tags](tags.md) — Connect and manage Snowflake tags for masking policies (8 tools)
-- [Policies & Rules](policies.md) — Create masking policies and configure per-role masking rules; includes Databricks PUSHDOWN policies, `get_roles` and `get_supported_masking_types` (9 tools)
+- [Tags](tags.md) — Connect Snowflake tags and Databricks governed tags for masking policies (8 tools)
+- [Policies & Rules](policies.md) — Create masking policies with their per-role rules, turn them off and on, and check their status; includes `get_roles` and `get_supported_masking_types` (11 tools)
 - [Classification](classification.md) — Run automated data classification scans and manage classifiers; includes Snowflake/Databricks GDLP, on-demand OLTP scans, findings tree navigation, human review decisions, report groups, and single-file scans (52 tools)
 - [Access Management](access-management.md) — Create and manage Snowflake and OLTP access management policies (5 tools)
 - [Access Requests](access-requests.md) — Review, approve and deny data access requests (4 tools)
@@ -45,10 +45,9 @@ Parameters that accept lists (rules, classifier names, audit filters) also accep
 
 ## Databricks Quick Reference
 
-For `create_policy` against a Databricks metastore you MUST pass:
+Databricks masking uses a connected governed tag, as on Snowflake:
 
-- `policy_type="PUSHDOWN"` (the API rejects `"TAG"` for Databricks)
-- `database_ids=[<id>]` as a list — even when targeting a single database (e.g. `[2167]`)
-- `tag` as the raw column tag name (no `connect_tag` step; Databricks tags do not appear in `get_tags`)
+1. `connect_tag(data_source="<Databricks data source>", tag_name="<governed tag key>")`, then wait for `get_tags` to show it applied
+2. `create_policy(tag="<governed tag key>", rules=[...])`, which makes a pushdown policy
 
-See [Policies & Rules](policies.md) for details.
+There is no `database_ids` argument: the API refuses metastores on new Databricks policies. See [Tags](tags.md) and [Policies & Rules](policies.md).

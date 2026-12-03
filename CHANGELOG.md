@@ -5,6 +5,82 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `get_policy` returns one policy with its status: PENDING while ALTR
+  applies a change, then SUCCESS, FAILED or DISABLED.
+- `set_policy_active` turns a policy off or back on without deleting it,
+  as the console's Policy State switch does.
+- `delete_policy` takes `force`, for a FAILED pushdown or row policy that
+  ALTR can't remove from the database, as in the console.
+- `disconnect_tag` takes `ignore_errors`, as `disconnect_tag_by_details`
+  already did.
+- `get_tags` takes `platform` and `tag_name`; `get_policies` takes
+  `sort_by` and `order_by`.
+- Rules can cover every value of a tag with `all_values: true`.
+
+### Changed
+- **Breaking:** Databricks masking uses connected governed tags, as the
+  API now requires: it refuses `database_ids` on a new policy, since
+  Databricks column-mask policies are retired. `connect_tag` connects a
+  Databricks governed tag, and every tag tool works with it except
+  `update_tag` and `get_tag_values`. Migration: connect the Databricks tag
+  with `connect_tag(data_source, tag_name)`, then call `create_policy`
+  without `database_ids` or `policy_type`.
+- **Breaking:** `create_policy` creates the policy and up to 99 rules in
+  one call, as the console does, and takes the policy type from how the tag
+  is connected: tag policy for a Snowflake `governed` tag, pushdown policy
+  for Snowflake native masking and for a Databricks governed tag. It
+  refuses a tag that isn't connected. `policy_type` and `database_ids` are
+  gone; `rules`, `active` and `platform` are new. Migration: drop
+  `policy_type` and `database_ids`, connect the tag first, and pass the
+  rules to `create_policy` instead of a following `add_rules`.
+- **Breaking:** `connect_tag` takes `data_source` instead of
+  `database_name`, and finds that data source by its exact friendly name.
+  It also takes `tag_database`, `protection_type`,
+  `custom_role_provider_enabled` and `encryption_fpe_options`, as the
+  console's form does. Its result no longer carries a `job_id` or status,
+  which the API never returned; `get_tags` shows the connection's status.
+  Migration: rename `database_name` to `data_source`.
+- **Breaking:** `add_rules` applies at most 99 rules per call, in one
+  batch. Before, it split a longer list into batches, and every batch
+  after the first failed because the policy was still applying the one
+  before. It also refuses a rule for a role and tag value the policy
+  already has, which the API would replace whole, and a call while the
+  policy is pending. Migration: send more than 99 rules in several calls,
+  waiting for `get_policy` to show SUCCESS in between; use `update_rule`
+  to change an existing rule.
+- **Breaking:** `update_rule` no longer takes `role` or `tag_value`. The
+  API ignored them, so the call reported success without making that
+  change. It now sends the whole rule with the change, as the console
+  does, and keeps the settings left out at their latest values, including
+  a change still being applied. Migration: to move a rule to another role
+  or value, delete it and add a new one.
+- **Breaking:** rule thresholds are checked as the API checks them:
+  `access_rate_unit` and `day` lowercase, `action` `ALERT` or `BLOCK`, a
+  known IANA timezone, hours 0-23 and minutes 0-59. The API refused other
+  values. Thresholds on a pushdown policy are refused, as the API refuses
+  them. Migration: lowercase `HOUR`, `MONDAY` and the like.
+- **Breaking:** `get_policies`, `get_rules`, `get_tags` and
+  `get_tag_values` raise an error when a page fails, instead of returning
+  an empty or partial list. `create_policy`, `add_rules`, `update_rule`,
+  `set_policy_active`, `connect_tag` and `get_policy` raise the API's
+  error too.
+- `create_policy`, `add_rules` and `update_rule` check masking levels on
+  pushdown policies too, against the platform the tag is connected on.
+- Tool descriptions, the server instructions and the tag and policy docs
+  describe connected Databricks governed tags and the console's flow.
+
+### Fixed
+- `get_policies` without a `policy_type` left out row access policies:
+  it asked for type `ROW`, which the API calls `DB`, and read the refusal
+  as an empty list. It now makes one listing of every type.
+- `get_rules` dropped rules when the API split a group of rules across
+  two pages.
+- `get_tags` and `get_tag_values` asked for the first page again and again
+  when there was more than one page.
+
 ## [0.11.0]
 
 ### Changed
