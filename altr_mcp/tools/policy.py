@@ -6,6 +6,9 @@ from mcp.types import ToolAnnotations
 
 from altr_mcp.models import (
     MASKING_LEVELS,
+    AccessRateThreshold,
+    MaskingRule,
+    TimeWindowThreshold,
     POLICY_ERROR_AT_RUNTIME,
     validate_access_rate_thresholds,
     validate_masking_rules,
@@ -61,6 +64,7 @@ def _parse_rules(rules) -> list[dict]:
     error = validate_masking_rules(rules)
     if error:
         raise ValueError(error)
+    rules = [MaskingRule.model_validate(rule).model_dump() for rule in rules]
     if len(rules) > MAX_RULES:
         raise ValueError(
             f"{len(rules)} rules is more than the {MAX_RULES} one call can "
@@ -94,7 +98,10 @@ def _check_thresholds(kind: str, rules: list[dict]) -> None:
 
 
 def _connected_platforms(items: list[dict]) -> dict[str, bool]:
-    """Platform -> whether the tag is connected for pushdown there."""
+    """Platform -> whether the tag is connected for pushdown there.
+
+    A connection still pending or failed counts, as in the console's picker.
+    """
     platforms: dict[str, bool] = {}
     for item in items:
         status = (item.get("masking_applied") or item.get("masking_pending")
@@ -107,11 +114,29 @@ def _connected_platforms(items: list[dict]) -> dict[str, bool]:
     return platforms
 
 
-async def _tag_connections(tag_name: str) -> dict[str, bool]:
+async def _tag_items(tag_name: str) -> list[dict]:
     response = _check(
         await tag_api.list_tags({"tag_name": tag_name}, get_settings().auth),
         f"look up tag {tag_name!r}")
-    return _connected_platforms(response.get("items") or [])
+    return response.get("items") or []
+
+
+async def _tag_connections(tag_name: str) -> dict[str, bool]:
+    return _connected_platforms(await _tag_items(tag_name))
+
+
+def _unready(items: list[dict], platform: str) -> list[str]:
+    """States other than applied that the tag's connections on platform are in."""
+    states = []
+    for item in items:
+        if PLATFORMS.get(item.get("database_type_enum")) != platform:
+            continue
+        if item.get("masking_failed"):
+            error = (item["masking_failed"].get("error") or {}).get("message")
+            states.append("failed to connect" + (f" ({error})" if error else ""))
+        elif item.get("masking_pending") or not item.get("masking_applied"):
+            states.append("still connecting")
+    return states
 
 
 async def _policy(policy_id: str) -> dict:
@@ -330,7 +355,8 @@ def register(mcp: FastMCP) -> None:
                 tag is connected on both.
         """
         rules = _parse_rules(rules) if rules not in (None, [], "", "[]") else []
-        platforms = await _tag_connections(tag)
+        items = await _tag_items(tag)
+        platforms = _connected_platforms(items)
         if platform is not None:
             if platform not in ("snowflake", "databricks"):
                 raise ValueError('platform must be "snowflake" or "databricks".')
@@ -359,15 +385,13 @@ def register(mcp: FastMCP) -> None:
         response = _check(
             await policy.create_policy_with_rules(data, get_settings().auth),
             "create the policy")
-        return {
-            "success": True,
-            "data": {
-                "policy_type": kind,
-                "platform": chosen,
-                **(response.get("data") or {}),
-            },
-            "error": None,
-        }
+        result = {"policy_type": kind, "platform": chosen, **(response.get("data") or {})}
+        unready = _unready(items, chosen)
+        if unready:
+            result["warning"] = (
+                f"Tag {tag!r} {', '.join(sorted(set(unready)))} on {chosen}; the "
+                "policy applies once the tag does. Check get_tags.")
+        return {"success": True, "data": result, "error": None}
 
     @mcp.tool()
     @log_tool
@@ -502,6 +526,14 @@ def register(mcp: FastMCP) -> None:
                       validate_time_window_thresholds(time_window_thresholds)):
             if error:
                 raise ValueError(error)
+        if access_rate_thresholds is not None:
+            access_rate_thresholds = [
+                AccessRateThreshold.model_validate(t).model_dump()
+                for t in access_rate_thresholds]
+        if time_window_thresholds is not None:
+            time_window_thresholds = [
+                TimeWindowThreshold.model_validate(t).model_dump()
+                for t in time_window_thresholds]
         if masking_policy is not None and masking_policy not in MASKING_LEVELS:
             raise ValueError(
                 f"masking_policy must be between {MASKING_LEVELS.start} "
@@ -551,16 +583,19 @@ def register(mcp: FastMCP) -> None:
         """Remove one rule from a policy.
 
         The role then sees what the policy's other rules give it, or NULL.
-        A rule with an active alert can't be deleted. Use `get_rules` to
-        find the rule_id.
+        A rule with an active alert can't be deleted, and the policy must
+        not be pending (`get_policy`). Use `get_rules` to find the rule_id.
 
         Args:
             policy_id: Raw policy ID containing the rule. Do not URL-encode.
             rule_id: Raw rule ID to delete. Do not URL-encode.
         """
-        settings = get_settings()
-        response = await policy.delete_altr_rule(
-            {}, settings.auth, policy_id, rule_id)
+        record = await _policy(policy_id)
+        _check_settled(policy_id, record)
+        data = {"rules": [{"action": "DELETE", "rule_id": rule_id}]}
+        response = _check(
+            await policy.batch(policy_id, data, get_settings().auth),
+            "delete the rule")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

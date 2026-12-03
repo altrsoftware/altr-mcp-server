@@ -121,24 +121,6 @@ async def get_user_group_names(params: dict, auth) -> list:
     return await _paginate_altr_user_groups_request(url, params, auth)
 
 
-async def delete_altr_rule(
-        params: dict, auth, policy_id: str, rule_id: str) -> dict:
-    decoded_policy_id = urllib.parse.unquote(policy_id)
-    encoded_policy_id = urllib.parse.quote(decoded_policy_id, safe='')
-
-    decoded_rule_id = urllib.parse.unquote(rule_id)
-    encoded_rule_id = urllib.parse.quote(decoded_rule_id, safe='')
-
-    url = (
-        f"{get_settings().altr_api_base_url}"
-        f"/v1/unified-policy/management/policy/"
-        f"{encoded_policy_id}/rules/{encoded_rule_id}"
-    )
-    method = "DELETE"
-
-    return await api.request(method, url, auth, {})
-
-
 async def get_supported_masking_types(params: dict, auth) -> dict:
     url = (
         f"{get_settings().altr_api_base_url}"

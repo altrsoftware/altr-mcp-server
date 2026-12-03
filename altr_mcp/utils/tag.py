@@ -42,18 +42,27 @@ async def connect_tag(data: dict, auth) -> dict:
 async def find_database(name: str, database_type: str, auth) -> dict | None:
     """The ALTR data source with this friendly name and type, or None.
 
-    Raises ValueError when the lookup fails.
+    The name filter is a contains match, so every page is read for the exact
+    one. Raises ValueError when the lookup fails.
     """
-    response = await database._get_database_id(name, auth)
-    if response.get("success") is False:
-        raise ValueError(
-            f"Could not look up data source {name!r}: "
-            f"{response.get('message') or response.get('status_code')}")
-    for record in (response.get("data") or {}).get("databases") or []:
-        if (record.get("friendlyDatabaseName") == name
-                and record.get("databaseType") == database_type):
-            return record
-    return None
+    seen = 0
+    while True:
+        params = {"friendlyDatabaseName": name, "databaseType": database_type,
+                  "offset": seen}
+        response = await database._get_databases(params, auth)
+        if response.get("success") is False:
+            raise ValueError(
+                f"Could not look up data source {name!r}: "
+                f"{response.get('message') or response.get('status_code')}")
+        data = response.get("data") or {}
+        records = data.get("databases") or []
+        for record in records:
+            if (record.get("friendlyDatabaseName") == name
+                    and record.get("databaseType") == database_type):
+                return record
+        seen += len(records)
+        if not records or seen >= (data.get("count") or 0):
+            return None
 
 
 async def delete_altr_tag(tag_group_id: str, auth, ignore_errors: bool = False):

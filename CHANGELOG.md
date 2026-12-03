@@ -48,7 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after the first failed because the policy was still applying the one
   before. It also refuses a rule for a role and tag value the policy
   already has, which the API would replace whole, and a call while the
-  policy is pending. Migration: send more than 99 rules in several calls,
+  policy is pending; `delete_rule` refuses that too, and deletes through
+  the same batch call as the console. Migration: send more than 99 rules in several calls,
   waiting for `get_policy` to show SUCCESS in between; use `update_rule`
   to change an existing rule.
 - **Breaking:** `update_rule` no longer takes `role` or `tag_value`. The

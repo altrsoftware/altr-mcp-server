@@ -243,6 +243,46 @@ async def test_create_policy_sends_all_values_as_the_wildcard(
     assert rule["tag_value_regex"] == "*" and "tag_value" not in rule
 
 
+@pytest.mark.parametrize("tag, warning", [
+    (_tag("masking_pending"), "still connecting"),
+    ({**_tag("masking_failed"), "masking_failed": {
+        "protection_type": "governed", "error": {"message": "no such tag"}}},
+     "failed to connect (no such tag)"),
+])
+async def test_create_policy_warns_when_the_tag_has_not_applied(
+        httpx_mock: HTTPXMock, test_env, mcp, tag, warning):
+    """As in the console, a pending or failed tag can still get a policy."""
+    _tags(httpx_mock, tag)
+    _created(httpx_mock)
+    result = await (await get_tool(mcp, "create_policy"))(tag="PII")
+    assert warning in result["data"]["warning"]
+
+
+async def test_create_policy_has_no_warning_for_an_applied_tag(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _tags(httpx_mock, _tag())
+    _created(httpx_mock)
+    result = await (await get_tool(mcp, "create_policy"))(tag="PII")
+    assert "warning" not in result["data"]
+
+
+async def test_create_policy_sends_thresholds_as_checked(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """Numbers given as strings go to the API as numbers."""
+    _tags(httpx_mock, _tag())
+    _created(httpx_mock)
+    rule = {**RULE, "access_rate_thresholds": [
+        {"access_rate_unit": "hour", "access_rate_limit": "5", "action": "ALERT"}],
+        "time_window_thresholds": [{
+            "day": ["monday"], "start_time": {"hour": "9", "minute": 0},
+            "end_time": {"hour": 17, "minute": 0}, "timezone": "UTC",
+            "action": "BLOCK"}]}
+    await (await get_tool(mcp, "create_policy"))(tag="PII", rules=[rule])
+    sent = _sent(httpx_mock, "POST")[0]["rules"][0]
+    assert sent["access_rate_thresholds"][0]["access_rate_limit"] == 5
+    assert sent["time_window_thresholds"][0]["start_time"] == {"hour": 9, "minute": 0}
+
+
 async def test_create_policy_refuses_a_tag_that_is_not_connected(
         httpx_mock: HTTPXMock, test_env, mcp):
     _tags(httpx_mock, {"tag_name": "PII", "database_type_enum": 9})
@@ -466,6 +506,18 @@ async def test_update_rule_builds_on_a_pending_change(
     assert rule["access_rate_thresholds"] == [THRESHOLD]
 
 
+async def test_update_rule_sends_thresholds_as_checked(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _policy(httpx_mock)
+    _rule(httpx_mock, success_rule_json={"masking_policy": "10001"})
+    _batch(httpx_mock)
+    await (await get_tool(mcp, "update_rule"))(
+        policy_id="TAG#p1", rule_id="r1",
+        access_rate_thresholds={**THRESHOLD, "access_rate_limit": "10"})
+    assert _sent(httpx_mock, "PATCH")[0]["rules"][0]["rule"][
+        "access_rate_thresholds"] == [THRESHOLD]
+
+
 async def test_update_rule_clears_thresholds_with_an_empty_list(
         httpx_mock: HTTPXMock, test_env, mcp):
     _policy(httpx_mock)
@@ -567,13 +619,21 @@ async def test_delete_policy_refuses_force_where_the_console_does(
         await (await get_tool(mcp, "delete_policy"))(policy_id=policy_id, force=True)
 
 
-async def test_delete_rule(httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(
-        method="DELETE", url=f"{BASE}/TAG%23p1/rules/TAG%23p1%23ROLE%23x",
-        status_code=204)
+async def test_delete_rule_sends_a_batch_delete(httpx_mock: HTTPXMock, test_env, mcp):
+    _policy(httpx_mock)
+    _batch(httpx_mock)
     result = await (await get_tool(mcp, "delete_rule"))(
         policy_id="TAG#p1", rule_id="TAG#p1#ROLE#x")
     assert result["success"] is True
+    assert _sent(httpx_mock, "PATCH") == [
+        {"rules": [{"action": "DELETE", "rule_id": "TAG#p1#ROLE#x"}]}]
+
+
+async def test_delete_rule_waits_for_a_pending_policy(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _policy(httpx_mock, status="PENDING")
+    with pytest.raises(REFUSED, match="still applying"):
+        await (await get_tool(mcp, "delete_rule"))(policy_id="TAG#p1", rule_id="r1")
 
 
 async def test_get_roles_happy_path(httpx_mock: HTTPXMock, test_env, mcp):

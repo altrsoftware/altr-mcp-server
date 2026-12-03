@@ -7,7 +7,7 @@ IMPORTANT: Every classification scan runs a collection of classifiers, as in the
 IMPORTANT: A MASKING POLICY NAMES A CONNECTED TAG, on Snowflake and Databricks alike.
 
 - **Connect the tag first** with `connect_tag(data_source, tag_name, ...)`. A Snowflake tag needs its `schema_name` (and `tag_database` if it lives outside the data source's database). A Databricks governed tag needs only the Databricks data source and the tag key; it must already exist in Databricks. ALTR applies the connection in the background: `get_tags` shows it pending, then applied or failed. A tag that is not connected cannot be used in a policy.
-- **Then `create_policy(tag, rules)`** creates the policy and up to 99 rules in one call. It picks the policy type from how the tag is connected: a Snowflake "governed" tag gets a tag policy (TAG#); a Snowflake native-masking tag ("governed-pushdown") and every Databricks governed tag get a pushdown policy (PUSHDOWN#). There is no `database_ids` or `policy_type` argument: Databricks policies no longer name metastores.
+- **Then `create_policy(tag, rules)`** creates the policy and up to 99 rules in one call. It picks the policy type from how the tag is connected: a Snowflake "governed" tag gets a tag policy (TAG#); a Snowflake native-masking tag ("governed-pushdown" or "encryption-fpe-pushdown") and every Databricks governed tag get a pushdown policy (PUSHDOWN#). There is no `database_ids` or `policy_type` argument: Databricks policies no longer name metastores.
 - **ALTR applies each policy change in the background.** While `get_policy` shows PENDING, the policy can't be changed; wait for SUCCESS, FAILED or DISABLED before the next write. `add_rules` takes up to 99 rules per call for the same reason.
 - A rule names a role (`get_roles` for Snowflake; a Databricks workspace group name for Databricks), a masking level, and either one `tag_value` or `all_values: true`. Alert and block thresholds work only on Snowflake tag policies.
 
@@ -53,7 +53,8 @@ The 14 domains:
 
   Databases              connect Snowflake, OLTP, and Databricks data sources;
                          also get_service_users for Snowflake keypair auth
-  Tags                   register Snowflake tags with ALTR for masking
+  Tags                   connect Snowflake tags and Databricks governed tags
+                         to ALTR for masking
   Policies & Rules       masking policies and per-role masking levels;
                          also get_roles and get_supported_masking_types
   Classification         scans for sensitive columns — classifiers,

@@ -15,7 +15,7 @@ Create and manage masking policies and their rules in ALTR. A masking policy nam
 
   A Databricks policy no longer names metastores (`database_ids`): the API refuses them, since Databricks column-mask policies are retired. A policy made that way before still lists its metastores in `metadata.metastores`.
 - **One policy per tag name.** The name is case-sensitive: `pii` and `PII` are different tags and different policies.
-- **ALTR applies every change in the background.** A policy is `PENDING` (or `PENDING_DISABLED`, `PENDING_DELETE`) while it does, then `SUCCESS`, `FAILED` or `DISABLED`. The API refuses any change to a pending policy, so `add_rules`, `update_rule` and `set_policy_active` check `get_policy` first and say to wait.
+- **ALTR applies every change in the background.** A policy is `PENDING` (or `PENDING_DISABLED`, `PENDING_DELETE`) while it does, then `SUCCESS`, `FAILED` or `DISABLED`. The API refuses any change to a pending policy, so `add_rules`, `update_rule`, `delete_rule` and `set_policy_active` check `get_policy` first and say to wait.
 - **A rule** names a role, a masking level, and either one tag value or every value of the tag (`all_values: true`). Roles are ALTR user groups (`get_roles`) on Snowflake and Databricks workspace group names on Databricks. A role and value pair has one rule; to change it use `update_rule`, to move it to another role or value delete it and add a new one.
 - **Thresholds** — alert or block when a role reads too often or outside a time window — apply only to Snowflake tag policies. The API refuses them on pushdown policies.
 - **Users no rule covers** see NULL on the tagged columns.
@@ -157,7 +157,7 @@ create_policy(
 )
 ```
 
-Returns `policy_type`, `platform`, `policy_id` and the new `rule_ids`.
+Returns `policy_type`, `platform`, `policy_id` and the new `rule_ids`. As in the console, a tag still connecting, or one that failed to connect, can get a policy; the result then carries a `warning`, and the policy applies once the tag does.
 
 ---
 
@@ -208,7 +208,7 @@ Turn a policy off or back on without deleting it — the console's Policy State 
 
 ### delete_rule
 
-Remove one rule from a policy. The role then sees what the policy's other rules give it, or NULL. A rule with an active alert can't be deleted.
+Remove one rule from a policy, through the same batch call the console uses. The role then sees what the policy's other rules give it, or NULL. A rule with an active alert can't be deleted, and the policy must not be pending.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

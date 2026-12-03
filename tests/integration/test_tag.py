@@ -196,6 +196,23 @@ async def test_connect_tag_needs_an_exact_data_source(httpx_mock: HTTPXMock, tes
             data_source="Sales", tag_name="PII", schema_name="S")
 
 
+async def test_connect_tag_reads_every_page_for_the_exact_name(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    near = {**SNOWFLAKE_SOURCE, "friendlyDatabaseName": "Sales EU"}
+    httpx_mock.add_response(url=re.compile(r".*databaseType=snowflake.*offset=0.*"),
+                            json={"success": True, "data": {"databases": [near],
+                                                            "count": 2}})
+    httpx_mock.add_response(url=re.compile(r".*databaseType=snowflake.*offset=1.*"),
+                            json={"success": True, "data": {
+                                "databases": [SNOWFLAKE_SOURCE], "count": 2}})
+    httpx_mock.add_response(url=re.compile(r".*databaseType=databricks.*"),
+                            json={"success": True, "data": {"databases": [], "count": 0}})
+    _connected(httpx_mock)
+    await (await get_tool(mcp, "connect_tag"))(
+        data_source="Sales", tag_name="PII", schema_name="S")
+    assert json.loads(_sent(httpx_mock, "PUT")[0].content)["database_id"] == 11
+
+
 async def test_connect_tag_raises_the_apis_refusal(httpx_mock: HTTPXMock, test_env, mcp):
     _sources(httpx_mock, DATABRICKS_SOURCE)
     httpx_mock.add_response(method="PUT", url=f"{TAGS}/", status_code=409,
