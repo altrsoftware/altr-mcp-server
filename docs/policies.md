@@ -1,8 +1,26 @@
-# Policy Tools (9 tools)
+# Policy Tools (11 tools)
 
-Create and manage data masking policies and rules in ALTR. Policies define how tagged data is masked for different roles.
+Create and manage masking policies and their rules in ALTR. A masking policy names a [connected tag](tags.md); its rules say which roles see which mask for which values of the tag. These tools work the way the ALTR console does.
 
-## Masking Levels Reference
+## How policies work
+
+- **A policy needs a connected tag.** Connect the tag with `connect_tag` first, on Snowflake or Databricks. `create_policy` refuses a tag that isn't connected.
+- **The tag decides the policy type**, as in the console:
+
+  | Tag connected as | Policy |
+  |---|---|
+  | Snowflake, `governed` | Tag policy (`TAG#…`) |
+  | Snowflake, `governed-pushdown` or `encryption-fpe-pushdown` | Pushdown policy (`PUSHDOWN#…`), Snowflake native masking |
+  | Databricks governed tag | Pushdown policy (`PUSHDOWN#…`), Databricks native masking |
+
+  A Databricks policy no longer names metastores (`database_ids`): the API refuses them, since Databricks column-mask policies are retired. A policy made that way before still lists its metastores in `metadata.metastores`.
+- **One policy per tag name.** The name is case-sensitive: `pii` and `PII` are different tags and different policies.
+- **ALTR applies every change in the background.** A policy is `PENDING` (or `PENDING_DISABLED`, `PENDING_DELETE`) while it does, then `SUCCESS`, `FAILED` or `DISABLED`. The API refuses any change to a pending policy, so `add_rules`, `update_rule`, `delete_rule` and `set_policy_active` check `get_policy` first and say to wait.
+- **A rule** names a role, a masking level, and either one tag value or every value of the tag (`all_values: true`). Roles are ALTR user groups (`get_roles`) on Snowflake and Databricks workspace group names on Databricks. A role and value pair has one rule; to change it use `update_rule`, to move it to another role or value delete it and add a new one.
+- **Thresholds** — alert or block when a role reads too often or outside a time window — apply only to Snowflake tag policies. The API refuses them on pushdown policies.
+- **Users no rule covers** see NULL on the tagged columns.
+
+## Masking levels
 
 | Level | Name | Behavior |
 |-------|------|----------|
@@ -28,153 +46,169 @@ A policy accepts only some of these levels, depending on its type:
 
 When a user matches several rules, the most permissive mask applies. On Databricks, Show last four counts as more permissive than Email mask, so it wins; on Snowflake, Email mask wins over Show last four.
 
-The API also lists level 10010, "Policy error at runtime". It is what a policy returns when it cannot apply a level, not a level to choose, so the MCP never sends it and `get_supported_masking_types` leaves it out.
+The API stores any level on a tag or pushdown policy, but the policy can apply only these. So `create_policy`, `add_rules` and `update_rule` ask `get_supported_masking_types` for the policy's list, once per server run, and refuse any other level before writing. For a pushdown policy they look up where its tag is connected, and check against every platform it is on. If the lookup fails, the write goes ahead and the API decides. Column policies, and policies that still name Databricks metastores, are checked by the API itself.
 
-`add_rules` and `update_rule` look up the tag-policy list once per server run and refuse any other level on a `TAG#` policy before writing. If the lookup fails, the write goes ahead and the API decides. Pushdown and column policies are left to the API.
+The API also lists level 10010, "Policy error at runtime". It is what a policy returns when it cannot apply a level, not a level to choose, so the MCP never sends it and `get_supported_masking_types` leaves it out.
 
 ## Tool Summary
 
 | Tool | Description |
 |------|-------------|
-| `get_policies` | List masking policies in your organization |
-| `get_rules` | View masking rules for a specific policy |
-| `get_roles` | List all ALTR roles (user groups) |
+| `get_policies` | List policies, of every type or one |
+| `get_policy` | Get one policy with its status |
+| `get_rules` | List a policy's rules |
+| `get_roles` | List ALTR roles (user groups) for Snowflake rules |
 | `get_supported_masking_types` | List the masking levels a policy type accepts |
-| `create_policy` | Create a masking policy for a tag |
-| `add_rules` | Add masking rules to a policy |
-| `update_rule` | Update an existing masking rule |
-| `delete_rule` | Remove a specific rule from a policy |
-| `delete_policy` | Delete a masking policy and all its rules |
+| `create_policy` | Create a policy for a connected tag, with its rules |
+| `add_rules` | Add up to 99 rules to a policy |
+| `update_rule` | Change a rule's mask or thresholds |
+| `set_policy_active` | Turn a policy off or back on |
+| `delete_rule` | Remove a rule from a policy |
+| `delete_policy` | Delete a policy and all its rules |
 
 ## Tool Details
 
 ### get_policies
 
-List masking policies configured in your ALTR organization. Returns each policy's tag, policy ID, and current rule count.
+List the policies in your organization, following every page. A failed page raises an error rather than returning a partial or empty list.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `policy_type` | str | no | Filter by type: `TAG`, `COLUMN`, `PUSHDOWN`, `IMPERSONATION`, `GRANT`, `ROW`, `OLTP`. If omitted, queries all types and merges results |
+| `policy_type` | str | no | `TAG`, `PUSHDOWN`, `COLUMN`, `ROW`, `IMPERSONATION`, `GRANT` or `OLTP`. Omit for every type |
+| `sort_by` | str | no | `updated_at` (default) or `name` |
+| `order_by` | str | no | `desc` (default) or `asc` |
+
+Each policy has `policy_id`, `name` (the tag name for a tag or pushdown policy), `this_status`, and `metadata` with its roles, the tags it applies to (`affected_tags`) and any `error_message`.
+
+---
+
+### get_policy
+
+Get one policy with its status. Use it to wait for a change to apply before the next one.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
 
 ---
 
 ### get_rules
 
-View all masking rules configured for a specific policy. Shows which roles have what masking levels for which tag values.
+List a policy's rules, following every page. `data.items` groups rules that share settings; a group is kept whole when the API splits it across pages.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
+
+Each rule has `rule_id`, `role`, and `tag_value` or `tag_value_regex` (`"*"` means every value). Its settings are in `pending_rule_json` while ALTR applies them, then `success_rule_json`, or `failed_rule_json` if they failed. `masking_policy` there is a string.
 
 ---
 
 ### get_roles
 
-List all ALTR roles (user groups) available in your organization. Role names are used in `add_rules` to define which user groups see what level of data masking.
-
-**Parameters:** None
+List the ALTR roles (user groups) for Snowflake rules. A Databricks rule names a Databricks workspace group instead; this server can't list those yet.
 
 ---
 
 ### get_supported_masking_types
 
-List the masking levels a policy type accepts. Check it before choosing a `masking_policy` for `add_rules` or `update_rule`.
+List the masking levels a policy type accepts.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_type` | str | yes | `tag` (`TAG#` policies), `tag_pushdown` (`PUSHDOWN#` policies), or `column` |
-| `database_type` | str | no | `snowflake` or `databricks`. Pushdown policies accept fewer levels on Databricks |
-| `field_id` | int | no | Column ID. Required for `column` |
+| `database_type` | str | no | `snowflake` or `databricks`, for `tag_pushdown`. Pushdown policies accept fewer levels on Databricks |
+| `field_id` | int | conditional | Column ID. Required for `column` |
 
 ---
 
 ### create_policy
 
-Create a masking policy for a specific tag. Creates an empty policy -- until you add rules with `add_rules`, all users will see NULL for tagged columns. Each tag can only have one policy.
-
-**Snowflake vs Databricks tags are not the same thing.** A Snowflake tag is a first-class ALTR object that you register with `connect_tag` (it has a `tag_group_id`, appears in `get_tags`, and is editable with `update_tag`). A Databricks tag is **not** an ALTR object at all — it is a raw string you reference here when you create the policy. There is no `connect_tag` for Databricks, no entry in `get_tags`, and no `tag_group_id`.
-
-Tag and parameter handling differ by platform:
-
-**Snowflake**
-- `tag` must be the UPPERCASE tag name returned by `get_tags`.
-- The tag must already be connected to ALTR via `connect_tag`.
-- Omit `database_ids` — the API will reject it for Snowflake.
-- `policy_type` defaults to `"TAG"`; omit it.
-
-**Databricks**
-- `tag` is any raw tag name string (e.g. `"pac_access_level"`); case-insensitive, no `connect_tag` step.
-- Databricks tags never appear in `get_tags` — do not look them up there.
-- `policy_type` **must** be `"PUSHDOWN"`. The API rejects `"TAG"` for Databricks.
-- `database_ids` **must** be passed as a list, even for a single database (e.g. `database_ids=[2167]`). The ID is the ALTR database ID for the target Databricks metastore from `get_databases`. Omitting `database_ids` will be rejected.
+Create a masking policy for a connected tag, with up to 99 rules, in one call (`POST /policy/withRules`), as the console does. The policy type comes from the tag (see [How policies work](#how-policies-work)).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tag` | str | yes | Tag name. Snowflake: UPPERCASE connected tag from `get_tags`. Databricks: any raw tag name string |
-| `policy_type` | str | conditional | Snowflake: omit (defaults to `"TAG"`). Databricks: **must** be `"PUSHDOWN"` |
-| `database_ids` | list[int] | conditional | Snowflake: omit. Databricks: **required** — list of ALTR database IDs for the target metastore(s). Always a list, even for one database (e.g. `[2167]`) |
+| `tag` | str | yes | Connected tag name, exactly as `get_tags` lists it |
+| `rules` | list[dict] or str | no | Up to 99 rules, or a JSON string of them. `add_rules` adds more later |
+| `active` | bool | no | `false` creates the policy disabled. Default `true` |
+| `platform` | str | conditional | `snowflake` or `databricks`, when the tag is connected on both |
 
-**Snowflake example:**
+Each rule:
 
-```python
-create_policy(tag="STOPLIGHT")
-```
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `role` | str | yes | Role name: `get_roles` on Snowflake, a workspace group on Databricks |
+| `masking_policy` | int | yes | Masking level the policy accepts |
+| `tag_value` | str | one of | One value of the tag, case-sensitive, up to 256 characters |
+| `all_values` | bool | one of | `true` for every value of the tag |
+| `access_rate_thresholds` | list[dict] | no | Snowflake tag policies only; see [update_rule](#update_rule) |
+| `time_window_thresholds` | list[dict] | no | Snowflake tag policies only; see [update_rule](#update_rule) |
 
-**Databricks example:**
+**Refused before any write:** a tag that isn't connected (or not on the given `platform`); a tag connected on both platforms without `platform`; more than 99 rules; a rule without exactly one of `tag_value` and `all_values`, or with a key it doesn't take; a level the policy can't apply; thresholds on a pushdown policy.
 
+**Example:**
 ```python
 create_policy(
-    tag="pac_access_level",
-    policy_type="PUSHDOWN",
-    database_ids=[2167],
+    tag="PII",
+    rules=[
+        {"masking_policy": 10001, "role": "ANALYST", "tag_value": "SSN"},
+        {"masking_policy": 10000, "role": "ADMIN", "all_values": True},
+    ],
 )
 ```
+
+Returns `policy_type`, `platform`, `policy_id` and the new `rule_ids`. As in the console, a tag still connecting, or one that failed to connect, can get a policy; the result then carries a `warning`, and the policy applies once the tag does.
 
 ---
 
 ### add_rules
 
-Add one or more masking rules to a policy in a single batch request. Accepts up to 99 rules per batch; larger lists are automatically split into multiple batches.
-
-Each rule dict must contain:
-- `masking_policy` (int): masking level 10000-10009, limited by the policy type (see [Masking Levels Reference](#masking-levels-reference))
-- `role` (str): target role name from `get_roles`
-- `tag_value` (str): exact tag value (case-sensitive)
+Add up to 99 rules to an existing policy in one batch, applied together. Each rule is as in [create_policy](#create_policy).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
-| `rules` | list[dict] or str | yes | List of rule dicts or a JSON string encoding such a list |
+| `rules` | list[dict] or str | yes | Up to 99 rules, or a JSON string of them |
 
-**Example rules value:**
-```json
-[
-  {"masking_policy": 10001, "role": "ANALYST", "tag_value": "PII_SSN"},
-  {"masking_policy": 10000, "role": "ADMIN", "tag_value": "PII_SSN"}
-]
-```
+**Refused before any write**, besides the rule checks of `create_policy`: a pending policy; a rule for a role and value the policy already has, or one listed twice (the API would replace the existing rule, thresholds and all); more than 99 rules. Send more in a second call once the policy has applied the first.
 
 ---
 
 ### update_rule
 
-Update an existing masking rule's properties without deleting and recreating it. Only provided fields are changed.
+Change a rule's masking level or thresholds. The tool reads the rule and sends it whole with the change, as the console does; settings left out keep their latest values, including a change still being applied. A rule's role and tag value can't change.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
 | `rule_id` | str | yes | Raw rule ID from `get_rules`. Do not URL-encode |
-| `masking_policy` | int | no | New masking level (10000-10009), limited by the policy type |
-| `role` | str | no | New role/user group name |
-| `tag_value` | str | no | New tag value for the rule |
-| `access_rate_thresholds` | list[dict] | no | Access rate threshold objects with `access_rate_unit` (str), `access_rate_limit` (int), and `action` (str) |
-| `time_window_thresholds` | list[dict] | no | Time window threshold objects with `day` (list[str]), `start_time` (dict), `end_time` (dict), `timezone` (str), and `action` (str) |
+| `masking_policy` | int | no | New masking level |
+| `access_rate_thresholds` | list[dict] | no | Replaces the rule's access rate thresholds; `[]` removes them |
+| `time_window_thresholds` | list[dict] | no | Replaces the rule's time window thresholds; `[]` removes them |
+
+Thresholds apply only to Snowflake tag policies:
+
+- `access_rate_thresholds`: each `{"access_rate_unit": "minute"|"hour"|"day"|"week"|"month", "access_rate_limit": <int>, "action": "ALERT"|"BLOCK"}`.
+- `time_window_thresholds`: each `{"day": ["sunday", …, "saturday"], "start_time": {"hour": 0-23, "minute": 0-59}, "end_time": {…}, "timezone": "<IANA name>", "action": "ALERT"|"BLOCK"}`. 00:00 to 00:00 is all day.
+
+Units and days are lowercase and actions uppercase, exactly; the API refuses anything else.
+
+---
+
+### set_policy_active
+
+Turn a policy off or back on without deleting it — the console's Policy State switch. A disabled policy keeps its rules but doesn't mask.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
+| `active` | bool | yes | `false` to disable, `true` to enable |
 
 ---
 
 ### delete_rule
 
-Remove a specific masking rule from a policy. Use `get_rules` first to identify the rule_id.
+Remove one rule from a policy, through the same batch call the console uses. The role then sees what the policy's other rules give it, or NULL. A rule with an active alert can't be deleted, and the policy must not be pending.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -185,8 +219,9 @@ Remove a specific masking rule from a policy. Use `get_rules` first to identify 
 
 ### delete_policy
 
-Delete a masking policy and all its rules. Consider reviewing rules with `get_rules` first.
+Delete a policy and all its rules. ALTR deletes it in the background. A policy with an active alert can't be deleted.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
+| `force` | bool | no | Remove a `FAILED` pushdown or row policy from ALTR even if ALTR can't remove it from the database, as in the console's "Trouble deleting?" step. Try without it first |

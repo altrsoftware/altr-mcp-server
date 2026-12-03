@@ -1,57 +1,64 @@
 # Tag Tools (8 tools)
 
-Manage Snowflake tag connections in ALTR. Connect tags from Snowflake to ALTR, configure masking settings, and inspect tag values for use in policies.
+Connect Snowflake tags and Databricks governed tags to ALTR, inspect them, and disconnect them. A masking policy names a connected tag; see [Policies & Rules](policies.md).
 
-> **Snowflake only.** Every tool on this page operates on Snowflake tags that have been connected to ALTR. **Databricks tags are not ALTR-managed objects** — they are referenced as raw strings at policy-creation time (`create_policy`) and have no `tag_group_id`, no `get_tags` listing, no `connect_tag` step, and no `update_tag` / `disconnect_tag` lifecycle. See [Policies & Rules](policies.md#create_policy) for the Databricks flow.
+## Snowflake and Databricks
 
-## Snowflake vs Databricks at a Glance
+Both platforms' tags are connected objects in ALTR, with a `tag_group_id`, a status, and a place in `get_tags`. They differ in what you connect and how they mask:
 
-| Concept | Snowflake | Databricks |
+| | Snowflake tag | Databricks governed tag |
 |---|---|---|
-| What is a tag in ALTR? | A first-class connected object (has `tag_group_id`, masking config, allowed values) | A raw string used only when creating the policy |
-| Registration step | Required: call `connect_tag` first | None — skip `connect_tag` entirely |
-| Listed by `get_tags`? | Yes (once connected) | No, never |
-| Has `tag_group_id`? | Yes | No |
-| Updated by `update_tag`? | Yes | N/A — change the policy/rules instead |
-| Disconnected by `disconnect_tag*`? | Yes | N/A — remove the policy instead |
-| Passed to `create_policy` as… | UPPERCASE name of the connected tag | Raw tag name string + `policy_type="PUSHDOWN"` + `database_ids=[…]` |
+| Connected with | `connect_tag(data_source, tag_name, schema_name, ...)` | `connect_tag(data_source, tag_name)` with the governed tag key |
+| Protection types | `governed` (ALTR masking, default), `governed-pushdown` (native masking), `tokenized-vault`, `encryption-fpe`, `encryption-fpe-pushdown`, as your account's features allow | `governed-pushdown` only (native masking) |
+| `database_type_enum` in `get_tags` | 9 | 24 |
+| `database_name` / `schema_name` in `get_tags` | The tag's Snowflake database and schema | The metastore ID and the data source ID; pass them back as listed |
+| Allowed values | `get_tag_values` | Not available through this server; use the values defined on the tag in Databricks |
+| Changed with `update_tag` | Yes | No — the API refuses it; disconnect and connect again |
+| Policy it gets | Tag policy, or pushdown for a pushdown protection type | Pushdown policy |
+
+Connecting is asynchronous. `get_tags` shows a tag with `masking_pending` while ALTR applies it, then `masking_applied` or `masking_failed`. A failure carries `error` (`code`, `message`) and, on Databricks, `conflicts`: columns that already have a mask or policy of their own. The status object's `protection_type` is the type the tag was connected with.
+
+This server connects existing tags; it does not create tags in Snowflake or Databricks.
 
 ## Tool Summary
 
 | Tool | Description |
 |------|-------------|
-| `get_tags` | List all tags connected to ALTR |
-| `get_tag_values` | List allowed values for a specific tag |
-| `get_tag_details_by_group_id` | Get full tag details by group ID |
-| `get_tag_details` | Get full tag details by database, tag, and schema |
-| `connect_tag` | Connect a Snowflake tag to ALTR |
-| `update_tag` | Update a tag connection's masking configuration |
-| `disconnect_tag` | Disconnect a tag from ALTR by group ID |
-| `disconnect_tag_by_details` | Disconnect a tag from ALTR by database, schema, and tag name |
+| `get_tags` | List connected tags, on either platform |
+| `get_tag_values` | List a Snowflake tag's values |
+| `get_tag_details_by_group_id` | Get a connected tag by group ID |
+| `get_tag_details` | Get a connected tag by database, schema and name |
+| `connect_tag` | Connect a Snowflake tag or a Databricks governed tag |
+| `update_tag` | Change a Snowflake tag's masking configuration |
+| `disconnect_tag` | Disconnect a tag by group ID |
+| `disconnect_tag_by_details` | Disconnect a tag by database, schema and name |
 
 ## Tool Details
 
 ### get_tags
 
-List all tags connected to ALTR (available for use in policies). Only tags connected via `connect_tag` appear here. Tags created in Snowflake but not yet connected will not be listed.
+List the connected tags, following every page (50 per page, by `contiguous_id`). A failed page raises an error.
 
-**Parameters:** None
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `platform` | str | no | `snowflake` or `databricks`. Omit for both |
+| `tag_name` | str | no | Exact tag name, to list every place it is connected |
 
 ---
 
 ### get_tag_values
 
-List all allowed values configured for a specific tag. These values are referenced when creating masking rules with `add_rules`.
+List a Snowflake tag's values, for `tag_value` in rules. Pages by offset, 100 at a time. The match is a contains match on the tag name, so check each item. Snowflake only.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tag_name` | str | yes | Tag name (from `get_tags`) whose values you want to inspect |
+| `tag_name` | str | yes | Tag name from `get_tags` |
 
 ---
 
 ### get_tag_details_by_group_id
 
-Get full details for a specific tag masking by its group ID. Returns masking configuration, status, database info, and timestamps.
+Get a connected tag by its group ID, with its masking configuration and status. Works for both platforms.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -61,66 +68,79 @@ Get full details for a specific tag masking by its group ID. Returns masking con
 
 ### get_tag_details
 
-Get full details for a specific tag masking by database, tag, and schema. Use when you know the exact database/schema/tag but not the `tag_group_id`.
+Get a connected tag by its database, schema and name, as `get_tags` lists them. Works for both platforms.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `database_id` | int | yes | Numeric ALTR database ID (from `get_database_id`) |
-| `database_name` | str | yes | Database name in ALTR |
+| `database_id` | int | yes | ALTR data source ID |
+| `database_name` | str | yes | Database name as `get_tags` lists it (the metastore ID on Databricks) |
 | `tag_name` | str | yes | Tag name |
-| `schema_name` | str | yes | Schema name containing the tag |
-| `protection_type` | str | no | Filter: `"governed"`, `"governed-pushdown"`, `"tokenized-vault"`, or `"encryption-fpe"` |
+| `schema_name` | str | yes | Schema name as `get_tags` lists it (the data source ID on Databricks) |
+| `protection_type` | str | no | Filter: `governed`, `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
 
 ---
 
 ### connect_tag
 
-Connect a Snowflake tag to ALTR so it can be used in masking policies. The tag must already exist in Snowflake. Once connected, it appears in `get_tags` and can be used with `create_policy`.
-
-The tool automatically resolves the friendly name to the actual Snowflake database name for the API call.
+Connect a tag to ALTR so masking policies can use it, as the console's Connect Tag form does. The data source's type decides the platform.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `database_name` | str | yes | Friendly database name as shown in ALTR (`friendlyDatabaseName` from `get_databases`) |
-| `schema_name` | str | yes | Exact schema name inside the target database |
-| `tag_name` | str | yes | Tag to associate with this database/schema |
+| `data_source` | str | yes | Friendly name of the Snowflake or Databricks data source (`friendlyDatabaseName` from `get_databases`) |
+| `tag_name` | str | yes | Snowflake tag name, or Databricks governed tag key |
+| `schema_name` | str | Snowflake | The tag's schema |
+| `tag_database` | str | no | Snowflake: the database holding the tag, if not the data source's own |
+| `protection_type` | str | no | Snowflake: `governed` (default), `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
+| `custom_role_provider_enabled` | bool | no | Snowflake: use the custom role provider UDF. Default `false` |
+| `encryption_fpe_options` | dict | FPE types | `key_name`, `tweak_name`, `alphabet` (`numeric`, `alphabetic` or `alphanumeric`), optional `is_padded` |
+
+On Databricks the tool sends only the data source and the tag key with `governed-pushdown`, and refuses the Snowflake-only arguments. The tag must already exist in Databricks: ALTR doesn't check, and the connection then fails. A data source that isn't connected yet, or whose connection hasn't been tested, is refused by the API.
+
+For an FPE type the tool sets `fpe_runtime` as the console does: `container` for `encryption-fpe-pushdown`, `udf` otherwise.
+
+**Examples:**
+```python
+connect_tag(data_source="Sales", tag_name="PII", schema_name="GOVERNANCE")
+connect_tag(data_source="Lakehouse", tag_name="pii_level")
+```
 
 ---
 
 ### update_tag
 
-Update an existing tag connection's masking configuration. To connect a new tag, use `connect_tag` instead.
+Change a connected Snowflake tag's masking configuration. The console has no edit; it disconnects and connects the tag again. The API refuses this for a Databricks tag.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `tag_group_id` | str | yes | Tag group identifier from `get_tags` |
-| `database_id` | int | yes | Numeric ALTR database ID (from `get_database_id`) |
+| `database_id` | int | yes | ALTR data source ID |
 | `friendly_name` | str | yes | Display name for the tag in ALTR |
-| `protection_type` | str | no | Masking type: `"governed"` (default), `"governed-pushdown"`, `"tokenized-vault"`, or `"encryption-fpe"` |
-| `custom_role_provider_enabled` | bool | no | Enable custom role provider UDF. Default: `false` |
-| `mask_data_type_list` | str or list[str] | no | List of data types to mask |
-| `encryption_fpe_options` | dict | no | FPE config with `alphabet` (`"numeric"`, `"alphabetic"`, `"alphanumeric"`), `is_padded` (bool), `key_name` (str), `tweak_name` (str) |
+| `protection_type` | str | no | `governed` (default), `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
+| `custom_role_provider_enabled` | bool | no | Enable custom role provider UDF. Default `false` |
+| `mask_data_type_list` | str or list[str] | no | Data types to mask |
+| `encryption_fpe_options` | dict | FPE types | As in `connect_tag` |
 
 ---
 
 ### disconnect_tag
 
-Disconnect a tag from ALTR. All policies on the tag must be removed first, or the disconnect will fail.
+Disconnect a tag, removing its masking. Works for both platforms. ALTR disconnects it in the background.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tag_group_id` | str | yes | Tag group identifier to disconnect |
+| `tag_group_id` | str | yes | Tag group identifier from `get_tags` |
+| `ignore_errors` | bool | no | Force the disconnect even if ALTR can't clean up the database, as in the console's "Trouble disconnecting?" step. It can leave masking objects behind; try without it first. Default `false` |
 
 ---
 
 ### disconnect_tag_by_details
 
-Disconnect a tag from ALTR by database, schema, and tag name. Alternative to `disconnect_tag` when you don't have the `tag_group_id`.
+Disconnect a tag by its database, schema and name, as the console does. Use the values `get_tags` lists.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `database_id` | int | yes | Numeric ALTR database ID |
-| `database_name` | str | yes | Database name in ALTR |
-| `schema_name` | str | yes | Schema name containing the tag |
+| `database_id` | int | yes | ALTR data source ID |
+| `database_name` | str | yes | Database name as `get_tags` lists it (the metastore ID on Databricks) |
+| `schema_name` | str | yes | Schema name as `get_tags` lists it (the data source ID on Databricks) |
 | `tag_name` | str | yes | Tag name to disconnect |
-| `ignore_errors` | bool | no | If true, force-forget the tag even if cleanup fails. Default: `false` |
+| `ignore_errors` | bool | no | Force the disconnect, as in `disconnect_tag`. Default `false` |

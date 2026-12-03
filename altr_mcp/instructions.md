@@ -4,15 +4,15 @@ IMPORTANT: Classification jobs (create_snowflake_job, create_databricks_job, cre
 
 IMPORTANT: Every classification scan runs a collection of classifiers, as in the ALTR console; there is no separate Google DLP job. Google DLP and Amazon Comprehend run when the collection has those conditions: ALTR Hosted scans use ALTR's own Google DLP and Amazon Comprehend, and agent scans run Google DLP and Amazon Comprehend conditions with the agent's own Google Cloud and AWS credentials. If the agent isn't configured for a kind its collection has, the scan fails at start rather than skipping those conditions. Pick the tool by source: create_snowflake_job (processing_location "altr_hosted", the default, or "in_warehouse", which skips Google DLP, Content Type and Amazon Comprehend conditions), create_databricks_job (always ALTR Hosted), create_oltp_job for database repositories and create_file_classification_job for S3 and filesystem repositories (both run on an agent). Scans are review-gated by default (requires_review true), as in the console.
 
-IMPORTANT: TAG HANDLING DIFFERS BY PLATFORM. Snowflake and Databricks tags are fundamentally different objects in ALTR — do not confuse them.
+IMPORTANT: A MASKING POLICY NAMES A CONNECTED TAG, on Snowflake and Databricks alike.
 
-- **Snowflake tags are first-class connected objects in ALTR.** Each tag is registered to ALTR via `connect_tag`, which creates a persistent tag object with a `tag_group_id`, masking configuration, allowed values, and platform metadata. After connection, the tag is listed by `get_tags`, inspected with `get_tag_details*`, edited with `update_tag`, and disconnected with `disconnect_tag` / `disconnect_tag_by_details`. When creating a masking policy, you pass the UPPERCASE name of an already-connected tag to `create_policy` and omit `database_ids`. A Snowflake tag that was created in Snowflake but never connected to ALTR will NOT appear in `get_tags` and CANNOT be used in a policy.
-- **Databricks tags are NOT objects in ALTR — they are just raw string references.** There is no Databricks equivalent of `connect_tag`; there is no Databricks `tag_group_id`; Databricks tags will NEVER appear in `get_tags`, `get_tag_details`, or `get_tag_details_by_group_id`, and the `update_tag` / `disconnect_tag*` tools do not apply to them. To apply masking on Databricks, you pass the raw column tag name string directly to `create_policy` along with `policy_type="PUSHDOWN"` and `database_ids` as a list. `database_ids` is REQUIRED for Databricks policies and is ALWAYS a list — even when targeting a single database, wrap the ID in a list (e.g., `database_ids=[2167]`, never a bare int). Using `policy_type="TAG"` or omitting `database_ids` for a Databricks policy will be rejected by the API.
+- **Connect the tag first** with `connect_tag(data_source, tag_name, ...)`. A Snowflake tag needs its `schema_name` (and `tag_database` if it lives outside the data source's database). A Databricks governed tag needs only the Databricks data source and the tag key; it must already exist in Databricks. ALTR applies the connection in the background: `get_tags` shows it pending, then applied or failed. A tag that is not connected cannot be used in a policy.
+- **Then `create_policy(tag, rules)`** creates the policy and up to 99 rules in one call. It picks the policy type from how the tag is connected: a Snowflake "governed" tag gets a tag policy (TAG#); a Snowflake native-masking tag ("governed-pushdown" or "encryption-fpe-pushdown") and every Databricks governed tag get a pushdown policy (PUSHDOWN#). There is no `database_ids` or `policy_type` argument: Databricks policies no longer name metastores.
+- **ALTR applies each policy change in the background.** While `get_policy` shows PENDING, the policy can't be changed; wait for SUCCESS, FAILED or DISABLED before the next write. `add_rules` takes up to 99 rules per call for the same reason.
+- A rule names a role (`get_roles` for Snowflake; a Databricks workspace group name for Databricks), a masking level, and either one `tag_value` or `all_values: true`. Alert and block thresholds work only on Snowflake tag policies.
 
-In short: for Snowflake, the tag is a managed ALTR object you must register first; for Databricks, the tag is just a name string you reference at policy-creation time.
-
-MASKING LEVELS (use these exact values with add_rules):
-10000 = No Mask, 10001 = Full Mask, 10002 = Email Mask, 10003 = Show Last Four, 10004 = Constant Mask, 10005 = Null, 10006 = Full Mask Hash, 10007 = Email Hash, 10008 = Show Last Four Hash, 10009 = Constant Date. Which levels a policy accepts depends on its type: a tag policy (TAG#) and a Databricks pushdown policy (PUSHDOWN#) accept only 10000-10004, while a Snowflake pushdown policy (PUSHDOWN#) accepts 10000-10009, though number, date and time columns support fewer. Never use 10010 (Policy Error at Runtime): it is a system outcome, not a level to choose. When a user matches several rules, the most permissive mask applies. Use get_supported_masking_types (policy_type "tag" or "tag_pushdown", plus database_type for a pushdown policy) to check before adding rules.
+MASKING LEVELS (use these exact values in rules):
+10000 = No Mask, 10001 = Full Mask, 10002 = Email Mask, 10003 = Show Last Four, 10004 = Constant Mask, 10005 = Null, 10006 = Full Mask Hash, 10007 = Email Hash, 10008 = Show Last Four Hash, 10009 = Constant Date. Which levels a policy accepts depends on its type: a tag policy (TAG#) and a Databricks pushdown policy (PUSHDOWN#) accept only 10000-10004, while a Snowflake pushdown policy (PUSHDOWN#) accepts 10000-10009, though number, date and time columns support fewer. Never use 10010 (Policy Error at Runtime): it is a system outcome, not a level to choose. When a user matches several rules, the most permissive mask applies. create_policy, add_rules and update_rule refuse a level the policy can't apply; get_supported_masking_types (policy_type "tag" or "tag_pushdown", plus database_type for a pushdown policy) lists them.
 
 TOOL USAGE GUIDANCE
 
@@ -53,7 +53,8 @@ The 14 domains:
 
   Databases              connect Snowflake, OLTP, and Databricks data sources;
                          also get_service_users for Snowflake keypair auth
-  Tags                   register Snowflake tags with ALTR for masking
+  Tags                   connect Snowflake tags and Databricks governed tags
+                         to ALTR for masking
   Policies & Rules       masking policies and per-role masking levels;
                          also get_roles and get_supported_masking_types
   Classification         scans for sensitive columns — classifiers,
@@ -96,7 +97,7 @@ Common workflow (end-to-end Snowflake setup):
      create them in Snowflake first (via the Snowflake console, SQL, or
      another MCP server like snowflake-labs-mcp).
   5. Connect Snowflake tags to ALTR (connect_tag)
-  6. Create masking policies (create_policy) and add rules (add_rules)
+  6. Create masking policies with their rules (create_policy)
 
 Common workflow (Databricks setup):
 
@@ -104,14 +105,12 @@ Common workflow (Databricks setup):
   2. Get the database ID — get_databases (use the numeric id field)
   3. Run a classification scan — create_databricks_job(database_id, collection_name)
      Wait for completion via get_jobs, then review with get_classification_report
-  4. Create a PUSHDOWN masking policy — create_policy(tag="<raw_tag_name>",
-     policy_type="PUSHDOWN", database_ids=[<id>])
-     Tag name is any string — no connect_tag step needed for Databricks.
-     IMPORTANT: policy_type MUST be "PUSHDOWN" for Databricks; "TAG" is rejected.
-     IMPORTANT: database_ids is REQUIRED and MUST be a list, even for a
-     single database (e.g., database_ids=[2167]).
-  5. Add masking rules — add_rules. Databricks accepts only masking levels
-     10000-10004.
+  4. Connect the governed tag — connect_tag(data_source="<Databricks data
+     source>", tag_name="<governed tag key>"). The tag must already exist in
+     Databricks. Wait until get_tags shows it applied.
+  5. Create the masking policy with its rules — create_policy(tag="<key>",
+     rules=[...]). It is a pushdown policy; Databricks accepts only masking
+     levels 10000-10004. Roles are Databricks workspace group names.
 
 These steps are not always required in order — users may skip classification
 if they already know which columns to tag, or they may only need to add rules

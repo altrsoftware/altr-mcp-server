@@ -1,25 +1,40 @@
-from typing import Optional
+from typing import Literal, Optional
+from zoneinfo import available_timezones
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator)
+
+ACTIONS = ("ALERT", "BLOCK")
+ACCESS_RATE_UNITS = ("minute", "hour", "day", "week", "month")
+DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 
 
 class TimeRange(BaseModel):
-    hour: int
-    minute: int
+    hour: int = Field(ge=0, le=23)
+    minute: int = Field(ge=0, le=59)
 
 
 class AccessRateThreshold(BaseModel):
-    access_rate_unit: str
-    access_rate_limit: int
-    action: str
+    model_config = ConfigDict(extra="forbid")
+    access_rate_unit: Literal[ACCESS_RATE_UNITS]
+    access_rate_limit: int = Field(gt=0)
+    action: Literal[ACTIONS]
 
 
 class TimeWindowThreshold(BaseModel):
-    day: list[str]
+    model_config = ConfigDict(extra="forbid")
+    day: list[Literal[DAYS]] = Field(min_length=1)
     start_time: TimeRange
     end_time: TimeRange
     timezone: str
-    action: str
+    action: Literal[ACTIONS]
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        if value not in available_timezones():
+            raise ValueError("must be an IANA timezone such as America/New_York")
+        return value
 
 
 def validate_access_rate_thresholds(items: list[dict]) -> Optional[str]:
@@ -51,11 +66,21 @@ POLICY_ERROR_AT_RUNTIME = 10010
 
 
 class MaskingRule(BaseModel):
-    """Single masking rule for add_rules tool."""
+    """Single masking rule for create_policy and add_rules."""
+    model_config = ConfigDict(extra="forbid")
     masking_policy: int = Field(
         ge=MASKING_LEVELS.start, le=MASKING_LEVELS.stop - 1)
-    role: str
-    tag_value: str
+    role: str = Field(min_length=1)
+    tag_value: str | None = Field(default=None, min_length=1, max_length=256)
+    all_values: bool = False
+    access_rate_thresholds: list[AccessRateThreshold] = []
+    time_window_thresholds: list[TimeWindowThreshold] = []
+
+    @model_validator(mode="after")
+    def _one_value(self):
+        if (self.tag_value is None) == (not self.all_values):
+            raise ValueError("give either tag_value or all_values=true, not both")
+        return self
 
 
 def validate_masking_rules(items: list[dict]) -> Optional[str]:
@@ -65,6 +90,8 @@ def validate_masking_rules(items: list[dict]) -> Optional[str]:
     """
     if not items:
         return "No rules provided"
+    if not isinstance(items, list):
+        return "rules must be a list of rule objects"
     errors = []
     for i, item in enumerate(items):
         try:
@@ -72,7 +99,8 @@ def validate_masking_rules(items: list[dict]) -> Optional[str]:
         except ValidationError as exc:
             for err in exc.errors():
                 loc = ".".join(str(p) for p in err["loc"])
-                errors.append(f"rules[{i}].{loc}: {err['msg']}")
+                where = f"rules[{i}]" + (f".{loc}" if loc else "")
+                errors.append(f"{where}: {err['msg']}")
     return "\n".join(errors) if errors else None
 
 
