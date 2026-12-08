@@ -94,8 +94,9 @@ Common workflow (end-to-end Snowflake setup):
   4. Check whether the needed tags are connected using get_tags. A tag
      that exists in Snowflake but isn't connected is not listed: connect it
      (step 5). This server does not create tags in Snowflake. If a tag
-     doesn't exist yet, instruct the user to create it in Snowflake first (via the Snowflake console, SQL, or
-     another MCP server like snowflake-labs-mcp).
+     doesn't exist yet, instruct the user to create it in Snowflake first
+     (via the Snowflake console, SQL, or another MCP server like
+     snowflake-labs-mcp).
   5. Connect Snowflake tags to ALTR (connect_tag)
   6. Create masking policies with their rules (create_policy)
 

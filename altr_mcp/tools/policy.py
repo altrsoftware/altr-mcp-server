@@ -458,17 +458,18 @@ def register(mcp: FastMCP) -> None:
         if force:
             record = await _policy(policy_id)
             kind = _kind(policy_id)
-            databricks = kind == "PUSHDOWN" and (
-                (record.get("metadata") or {}).get("metastores")
-                or "databricks" in await _tag_connections(record.get("name") or ""))
-            if kind != ROW and not databricks:
-                raise ValueError(
-                    "force applies only to a Databricks pushdown policy or a row "
-                    "(DB#) policy, as in the console.")
+            refusal = ("force applies only to a Databricks pushdown policy or a "
+                       "row (DB#) policy, as in the console.")
+            if kind not in (ROW, "PUSHDOWN"):
+                raise ValueError(refusal)
             if record.get("this_status") != "FAILED":
                 raise ValueError(
                     f"force applies only to a FAILED policy; this one is "
                     f"{record.get('this_status')}. Delete it without force.")
+            if kind == "PUSHDOWN" and not (
+                    (record.get("metadata") or {}).get("metastores")
+                    or "databricks" in await _tag_connections(record.get("name") or "")):
+                raise ValueError(refusal)
         response = _check(
             await policy.delete_altr_policy(policy_id, get_settings().auth, force),
             f"delete policy {policy_id}")
