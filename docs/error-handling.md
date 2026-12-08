@@ -103,11 +103,10 @@ Any unhandled exception in a tool is caught, logged, and returned as a `ToolErro
 | Validation error | `false` | `true` | No |
 | Connection error or timeout | `true` (data.success=false) | `false` | No |
 
-Some tools raise on these failures instead, and a failed first page of a policy or rule listing reads as empty; see Notes.
+Some tools raise on these failures instead; see Notes.
 
 ## Notes
 
-- API errors (4xx/5xx) and connection errors do not raise MCP errors — the AI assistant sees them in `data` and can adapt its approach. Exceptions, which raise a `ToolError`: `approve_access_request` and `deny_access_request`, with the API's error; a paged listing (`get_policies`, `get_rules`) whose page after the first fails, naming the HTTP status if there is one but not the URL, or that gets back the paging key it sent; `get_classification_report` when the report download can't connect or times out; and tools whose failed lookup stops them before their main call
-- `get_policies` and `get_rules` return an empty listing, with no error, when their first page fails; `get_policies` without a `policy_type` leaves out any type whose first page fails
+- API errors (4xx/5xx) and connection errors do not raise MCP errors — the AI assistant sees them in `data` and can adapt its approach. Exceptions, which raise a `ToolError`: `approve_access_request` and `deny_access_request`, with the API's error; a paged listing (`get_policies`, `get_rules`, `get_tags`, `get_tag_values`) when any page fails, naming the HTTP status if there is one but not the URL, or that gets back the paging key or cursor it sent; `get_policy` and the policy and tag writes (`create_policy`, `add_rules`, `update_rule`, `delete_rule`, `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`, `disconnect_tag`, `disconnect_tag_by_details`), with the API's error; `get_classification_report` when the report download can't connect or times out; and tools whose failed lookup stops them before their main call
 - Otherwise only validation errors and unexpected exceptions raise MCP `ToolError` (with `isError: true`), which signals the client that something went wrong at the tool level
 - All errors are logged via structlog with correlation IDs for debugging
