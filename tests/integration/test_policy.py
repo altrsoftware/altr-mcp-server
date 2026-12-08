@@ -288,6 +288,15 @@ async def test_create_policy_sends_thresholds_as_checked(
     assert sent["time_window_thresholds"][0]["start_time"] == {"hour": 9, "minute": 0}
 
 
+async def test_create_policy_prefers_pushdown_when_a_tag_is_connected_both_ways(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """As the console's picker: any native-masking connection makes it pushdown."""
+    _tags(httpx_mock, _tag(), _tag(protection="governed-pushdown"))
+    _created(httpx_mock)
+    result = await (await get_tool(mcp, "create_policy"))(tag="PII")
+    assert result["data"]["policy_type"] == "PUSHDOWN"
+
+
 async def test_create_policy_refuses_a_tag_that_is_not_connected(
         httpx_mock: HTTPXMock, test_env, mcp):
     _tags(httpx_mock, {"tag_name": "PII", "database_type_enum": 9})
@@ -603,25 +612,43 @@ async def test_delete_policy(httpx_mock: HTTPXMock, test_env, mcp):
     assert result["success"] is True
 
 
-@pytest.mark.parametrize("policy_id", ["PUSHDOWN#p2", "DB#r1"])
-async def test_delete_policy_forces_a_failed_pushdown_or_row_policy(
-        httpx_mock: HTTPXMock, test_env, mcp, policy_id):
-    _policy(httpx_mock, policy_id, status="FAILED")
+@pytest.mark.parametrize("policy_id, extra, tags", [
+    ("PUSHDOWN#p2", {}, [_tag(protection="governed-pushdown", database_type=24)]),
+    ("PUSHDOWN#p3", {"metadata": {"metastores": {"7": {}}}}, []),
+    ("DB#r1", {}, []),
+])
+async def test_delete_policy_forces_a_failed_databricks_pushdown_or_row_policy(
+        httpx_mock: HTTPXMock, test_env, mcp, policy_id, extra, tags):
+    _policy(httpx_mock, policy_id, status="FAILED", **extra)
+    if tags:
+        _tags(httpx_mock, *tags)
     httpx_mock.add_response(
         method="DELETE", url=f"{BASE}/{_encoded(policy_id)}?force-delete=true",
         status_code=204)
     await (await get_tool(mcp, "delete_policy"))(policy_id=policy_id, force=True)
 
 
-@pytest.mark.parametrize("policy_id, status, match", [
-    ("TAG#p1", "FAILED", "only to a pushdown"),
-    ("PUSHDOWN#p2", "SUCCESS", "only to a FAILED policy; this one is SUCCESS"),
+@pytest.mark.parametrize("policy_id, status, tags, match", [
+    ("TAG#p1", "FAILED", [], "only to a Databricks pushdown policy or a row"),
+    ("PUSHDOWN#p2", "FAILED", [_tag(protection="governed-pushdown")],
+     "only to a Databricks pushdown policy or a row"),
+    ("DB#r1", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
 ])
 async def test_delete_policy_refuses_force_where_the_console_does(
-        httpx_mock: HTTPXMock, test_env, mcp, policy_id, status, match):
+        httpx_mock: HTTPXMock, test_env, mcp, policy_id, status, tags, match):
     _policy(httpx_mock, policy_id, status=status)
+    if tags:
+        _tags(httpx_mock, *tags)
     with pytest.raises(REFUSED, match=match):
         await (await get_tool(mcp, "delete_policy"))(policy_id=policy_id, force=True)
+
+
+async def test_delete_policy_raises_the_apis_refusal(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(method="DELETE", url=f"{BASE}/TAG%23p1", status_code=400,
+                            text="Cannot delete a policy/rule with an active alert.")
+    with pytest.raises(REFUSED, match="Could not delete policy TAG#p1: HTTP 400"):
+        await (await get_tool(mcp, "delete_policy"))(policy_id="TAG#p1")
 
 
 async def test_delete_rule_sends_a_batch_delete(httpx_mock: HTTPXMock, test_env, mcp):

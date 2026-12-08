@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applies a change, then SUCCESS, FAILED or DISABLED.
 - `set_policy_active` turns a policy off or back on without deleting it,
   as the console's Policy State switch does.
-- `delete_policy` takes `force`, for a FAILED pushdown or row policy that
-  ALTR can't remove from the database, as in the console.
+- `delete_policy` takes `force`, for a FAILED Databricks pushdown policy
+  or FAILED row policy that ALTR can't remove from the database, as in
+  the console.
 - `disconnect_tag` takes `ignore_errors`, as `disconnect_tag_by_details`
   already did.
 - `get_tags` takes `platform` and `tag_name`; `get_policies` takes
@@ -43,9 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It also takes `tag_database`, `protection_type`,
   `custom_role_provider_enabled` and `encryption_fpe_options` (with an
   optional `fpe_runtime`, "udf" or "container"), as the console's form
-  does; `update_tag` takes `fpe_runtime` too. Its result no longer carries a `job_id` or status,
-  which the API never returned; `get_tags` shows the connection's status.
-  Migration: rename `database_name` to `data_source`.
+  does. Its result no longer carries a `job_id` or status, which the API
+  never returned; `get_tags` shows the connection's status. Migration:
+  rename `database_name` to `data_source`.
+- **Breaking:** `update_tag` refuses an unknown `protection_type`,
+  requires `encryption_fpe_options` (`key_name`, `tweak_name`,
+  `alphabet`) for an FPE type and refuses it for any other, and refuses
+  option keys it doesn't know. It takes `fpe_runtime` too. Migration:
+  pass the tag's FPE options on every update of an FPE tag.
 - **Breaking:** `add_rules` applies at most 99 rules per call, in one
   batch. Before, it split a longer list into batches, and every batch
   after the first failed because the policy was still applying the one
@@ -68,9 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. Migration: lowercase `HOUR`, `MONDAY` and the like.
 - **Breaking:** `get_policies`, `get_rules`, `get_tags` and
   `get_tag_values` raise an error when a page fails, instead of returning
-  an empty or partial list. `create_policy`, `add_rules`, `update_rule`,
-  `set_policy_active`, `connect_tag` and `get_policy` raise the API's
-  error too.
+  an empty or partial list. `get_policy` and the policy and tag writes
+  (`create_policy`, `add_rules`, `update_rule`, `delete_rule`,
+  `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`,
+  `disconnect_tag`, `disconnect_tag_by_details`) raise the API's error too.
 - `create_policy`, `add_rules` and `update_rule` check masking levels on
   pushdown policies too, against the platform the tag is connected on.
 - Tool descriptions, the server instructions and the tag and policy docs

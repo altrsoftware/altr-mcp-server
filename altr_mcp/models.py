@@ -1,3 +1,4 @@
+from functools import cache
 from typing import Literal, Optional
 from zoneinfo import available_timezones
 
@@ -9,7 +10,13 @@ ACCESS_RATE_UNITS = ("minute", "hour", "day", "week", "month")
 DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 
 
+@cache
+def _zones() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
 class TimeRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     hour: int = Field(ge=0, le=23)
     minute: int = Field(ge=0, le=59)
 
@@ -32,7 +39,9 @@ class TimeWindowThreshold(BaseModel):
     @field_validator("timezone")
     @classmethod
     def _known_zone(cls, value: str) -> str:
-        if value not in available_timezones():
+        # Empty without system zone data (Windows without tzdata): accept any.
+        zones = _zones()
+        if zones and value != "UTC" and value not in zones:
             raise ValueError("must be an IANA timezone such as America/New_York")
         return value
 

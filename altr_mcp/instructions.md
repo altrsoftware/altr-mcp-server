@@ -91,10 +91,10 @@ Common workflow (end-to-end Snowflake setup):
      Do NOT proceed until get_jobs shows AWAITING_REVIEW or COMPLETED.
      At AWAITING_REVIEW, decide the findings and run confirm_job_report.
   3. Review the classification report (get_classification_report)
-  4. Check if the needed Snowflake tags already exist using get_tags.
-     This server connects existing Snowflake tags to ALTR — it does not
-     create tags in Snowflake. If tags are missing, instruct the user to
-     create them in Snowflake first (via the Snowflake console, SQL, or
+  4. Check whether the needed tags are connected using get_tags. A tag
+     that exists in Snowflake but isn't connected is not listed: connect it
+     (step 5). This server does not create tags in Snowflake. If a tag
+     doesn't exist yet, instruct the user to create it in Snowflake first (via the Snowflake console, SQL, or
      another MCP server like snowflake-labs-mcp).
   5. Connect Snowflake tags to ALTR (connect_tag)
   6. Create masking policies with their rules (create_policy)

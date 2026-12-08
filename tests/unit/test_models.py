@@ -119,3 +119,15 @@ def test_rule_refuses_unknown_keys_and_non_lists():
         [{"masking_policy": 10001, "role": "A", "tag_value_regex": "*"}])
     assert validate_masking_rules({"role": "A"}) == (
         "rules must be a list of rule objects")
+
+
+def test_time_range_refuses_unknown_keys():
+    assert "start_time.second" in validate_time_window_thresholds(
+        [{**WINDOW, "start_time": {"hour": 9, "minute": 0, "second": 30}}])
+
+
+def test_any_timezone_passes_without_system_zone_data(monkeypatch):
+    """Windows without tzdata has no zone list; the API then decides."""
+    from altr_mcp import models
+    monkeypatch.setattr(models, "_zones", lambda: frozenset())
+    assert validate_time_window_thresholds([{**WINDOW, "timezone": "Europe/Paris"}]) is None

@@ -451,20 +451,27 @@ def register(mcp: FastMCP) -> None:
         Args:
             policy_id: Raw policy ID from `get_policies`. Do not URL-encode.
             force: As in the console's "Trouble deleting?" step: removes a
-                FAILED Databricks pushdown or row policy from ALTR even if
-                ALTR can't remove it from the database. Try without it first.
+                FAILED Databricks pushdown policy or FAILED row policy from
+                ALTR even if ALTR can't remove it from the database. Try
+                without it first.
         """
         if force:
             record = await _policy(policy_id)
-            if _kind(policy_id) not in ("PUSHDOWN", ROW):
+            kind = _kind(policy_id)
+            databricks = kind == "PUSHDOWN" and (
+                (record.get("metadata") or {}).get("metastores")
+                or "databricks" in await _tag_connections(record.get("name") or ""))
+            if kind != ROW and not databricks:
                 raise ValueError(
-                    "force applies only to a pushdown (PUSHDOWN#) or row (DB#) policy.")
+                    "force applies only to a Databricks pushdown policy or a row "
+                    "(DB#) policy, as in the console.")
             if record.get("this_status") != "FAILED":
                 raise ValueError(
                     f"force applies only to a FAILED policy; this one is "
                     f"{record.get('this_status')}. Delete it without force.")
-        response = await policy.delete_altr_policy(
-            policy_id, get_settings().auth, force)
+        response = _check(
+            await policy.delete_altr_policy(policy_id, get_settings().auth, force),
+            f"delete policy {policy_id}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))

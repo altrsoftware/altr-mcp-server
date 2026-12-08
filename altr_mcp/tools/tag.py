@@ -128,9 +128,10 @@ def register(mcp: FastMCP) -> None:
                 up the database. As in the console, try without it first;
                 it can leave masking objects behind in the database.
         """
-        settings = get_settings()
         response = await tag.delete_altr_tag(
-            tag_group_id, settings.auth, ignore_errors)
+            tag_group_id, get_settings().auth, ignore_errors)
+        if response.get("success") is False:
+            raise ValueError(f"Could not disconnect the tag: {_failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -252,9 +253,10 @@ def register(mcp: FastMCP) -> None:
             raise ValueError(
                 "encryption_fpe_options applies only to an FPE protection type.")
 
-        settings = get_settings()
         response = await tag.create_tag_by_group_id(
-            tag_group_id, settings.auth, data)
+            tag_group_id, get_settings().auth, data)
+        if response.get("success") is False:
+            raise ValueError(f"Could not update the tag: {_failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
@@ -286,9 +288,10 @@ def register(mcp: FastMCP) -> None:
             "schema_name": schema_name,
             "tag_name": tag_name,
         }
-        settings = get_settings()
         response = await tag.delete_tag_by_details(
-            settings.auth, data, ignore_errors)
+            get_settings().auth, data, ignore_errors)
+        if response.get("success") is False:
+            raise ValueError(f"Could not disconnect the tag: {_failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool()

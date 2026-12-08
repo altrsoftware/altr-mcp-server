@@ -160,6 +160,8 @@ async def test_connect_databricks_governed_tag(httpx_mock: HTTPXMock, test_env, 
     ({"schema_name": "S"}, "not schema_name"),
     ({"protection_type": "governed"}, "not protection_type"),
     ({"custom_role_provider_enabled": True}, "custom_role_provider_enabled"),
+    ({"tag_database": "D"}, "not tag_database"),
+    ({"encryption_fpe_options": {"key_name": "k"}}, "not encryption_fpe_options"),
 ])
 async def test_connect_databricks_tag_refuses_snowflake_options(
         httpx_mock: HTTPXMock, test_env, mcp, kwargs, match):
@@ -180,6 +182,13 @@ async def test_connect_databricks_tag_refuses_snowflake_options(
                                  "alphabet": "hex"}}, "alphabet must be"),
     ({"schema_name": "S", "encryption_fpe_options": {"key_name": "k"}},
      "applies only to an FPE"),
+    ({"schema_name": "S", "protection_type": "encryption-fpe",
+      "encryption_fpe_options": {"key_name": "k", "alphabet": "numeric"}},
+     "needs tweak_name"),
+    ({"schema_name": "S", "protection_type": "encryption-fpe",
+      "encryption_fpe_options": {"key_name": "k", "tweak_name": "t",
+                                 "alphabet": "numeric", "fpe_run_time": "udf"}},
+     "does not take fpe_run_time"),
 ])
 async def test_connect_snowflake_tag_validates_options(
         httpx_mock: HTTPXMock, test_env, mcp, kwargs, match):
@@ -281,9 +290,21 @@ async def test_update_tag_refuses_an_unknown_protection_type(test_env, mcp):
 async def test_tag_5xx_retry_exhaustion(httpx_mock: HTTPXMock, retry_env, mcp):
     httpx_mock.add_response(status_code=500)
     httpx_mock.add_response(status_code=500)
-    result = await (await get_tool(mcp, "disconnect_tag"))(tag_group_id="tg1")
-    assert result["data"]["success"] is False
-    assert "Retry exhausted" in result["data"]["message"]
+    with pytest.raises(REFUSED, match="Could not disconnect the tag: Retry exhausted"):
+        await (await get_tool(mcp, "disconnect_tag"))(tag_group_id="tg1")
+
+
+@pytest.mark.parametrize("tool, kwargs", [
+    ("disconnect_tag", {"tag_group_id": "tg1"}),
+    ("disconnect_tag_by_details", {"database_id": 1, "database_name": "D",
+                                   "schema_name": "S", "tag_name": "PII"}),
+    ("update_tag", {"tag_group_id": "tg1", "database_id": 1, "friendly_name": "PII"}),
+])
+async def test_tag_writes_raise_the_apis_refusal(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, kwargs):
+    httpx_mock.add_response(status_code=409, text="another change is pending")
+    with pytest.raises(REFUSED, match="HTTP 409: another change is pending"):
+        await (await get_tool(mcp, tool))(**kwargs)
 
 
 FPE = {"key_name": "k", "tweak_name": "t", "alphabet": "numeric"}
