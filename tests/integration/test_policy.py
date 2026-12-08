@@ -633,6 +633,8 @@ async def test_delete_policy_forces_a_failed_databricks_pushdown_or_row_policy(
     ("PUSHDOWN#p2", "FAILED", [_tag(protection="governed-pushdown")],
      "only to a Databricks pushdown policy or a row"),
     ("DB#r1", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
+    # No tag lookup is mocked: the status check must come first.
+    ("PUSHDOWN#p2", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
 ])
 async def test_delete_policy_refuses_force_where_the_console_does(
         httpx_mock: HTTPXMock, test_env, mcp, policy_id, status, tags, match):
