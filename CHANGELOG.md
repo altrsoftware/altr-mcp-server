@@ -41,8 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `connect_tag` takes `data_source` instead of
   `database_name`, and finds that data source by its exact friendly name.
   It also takes `tag_database`, `protection_type`,
-  `custom_role_provider_enabled` and `encryption_fpe_options`, as the
-  console's form does. Its result no longer carries a `job_id` or status,
+  `custom_role_provider_enabled` and `encryption_fpe_options` (with an
+  optional `fpe_runtime`, "udf" or "container"), as the console's form
+  does; `update_tag` takes `fpe_runtime` too. Its result no longer carries a `job_id` or status,
   which the API never returned; `get_tags` shows the connection's status.
   Migration: rename `database_name` to `data_source`.
 - **Breaking:** `add_rules` applies at most 99 rules per call, in one

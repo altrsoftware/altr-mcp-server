@@ -10,6 +10,7 @@ PROTECTION_TYPES = (
     "encryption-fpe", "encryption-fpe-pushdown")
 FPE_TYPES = ("encryption-fpe", "encryption-fpe-pushdown")
 FPE_ALPHABETS = ("numeric", "alphabetic", "alphanumeric")
+FPE_RUNTIMES = ("udf", "container")
 PLATFORMS = {"snowflake": tag.SNOWFLAKE, "databricks": tag.DATABRICKS}
 DATA_SOURCE_TYPES = {
     "snowflake_external_functions": "snowflake", "databricks": "databricks"}
@@ -22,7 +23,12 @@ def _failure(response: dict) -> str:
     return str(response.get("message"))
 
 
-def _check_fpe(options) -> dict:
+def _check_fpe(options, protection_type: str) -> dict:
+    """FPE options as the console sends them, with fpe_runtime set.
+
+    encryption-fpe runs on the ALTR UDF unless "container" is chosen; the
+    pushdown type always runs in the encryption container.
+    """
     if not isinstance(options, dict):
         raise ValueError(
             "encryption_fpe_options is required for an FPE protection type: "
@@ -32,11 +38,24 @@ def _check_fpe(options) -> dict:
         raise ValueError(f"encryption_fpe_options needs {', '.join(missing)}.")
     if options["alphabet"] not in FPE_ALPHABETS:
         raise ValueError(f"alphabet must be one of {', '.join(FPE_ALPHABETS)}.")
-    unknown = set(options) - {"key_name", "tweak_name", "alphabet", "is_padded"}
+    unknown = set(options) - {
+        "key_name", "tweak_name", "alphabet", "is_padded", "fpe_runtime"}
     if unknown:
         raise ValueError(
             f"encryption_fpe_options does not take {', '.join(sorted(unknown))}.")
-    return dict(options)
+    options = dict(options)
+    runtime = options.get("fpe_runtime")
+    if protection_type == "encryption-fpe-pushdown":
+        if runtime not in (None, "container"):
+            raise ValueError(
+                'encryption-fpe-pushdown runs only in the encryption container: '
+                'fpe_runtime must be "container".')
+        options["fpe_runtime"] = "container"
+    else:
+        if runtime not in (None, *FPE_RUNTIMES):
+            raise ValueError('fpe_runtime must be "udf" or "container".')
+        options["fpe_runtime"] = runtime or "udf"
+    return options
 
 
 async def _data_source(name: str) -> tuple[dict, str]:
@@ -205,7 +224,9 @@ def register(mcp: FastMCP) -> None:
             mask_data_type_list: Optional list of data types to mask.
             encryption_fpe_options: Required for an FPE type: 'alphabet'
                 ("numeric"|"alphabetic"|"alphanumeric"), 'key_name',
-                'tweak_name', and optional 'is_padded' (bool).
+                'tweak_name', optional 'is_padded' (bool) and 'fpe_runtime'
+                ("udf", the default, or "container"; the pushdown type
+                always runs in the container).
         """
         if protection_type not in PROTECTION_TYPES:
             raise ValueError(
@@ -225,10 +246,8 @@ def register(mcp: FastMCP) -> None:
                 mask_data_type_list = [mask_data_type_list]
             data["masking"]["mask_data_type_list"] = mask_data_type_list
         if protection_type in FPE_TYPES:
-            options = _check_fpe(encryption_fpe_options)
-            options["fpe_runtime"] = (
-                "container" if protection_type == "encryption-fpe-pushdown" else "udf")
-            data["masking"]["encryption_fpe_options"] = options
+            data["masking"]["encryption_fpe_options"] = _check_fpe(
+                encryption_fpe_options, protection_type)
         elif encryption_fpe_options is not None:
             raise ValueError(
                 "encryption_fpe_options applies only to an FPE protection type.")
@@ -316,7 +335,9 @@ def register(mcp: FastMCP) -> None:
                 role provider UDF.
             encryption_fpe_options: Snowflake FPE types only, required:
                 'key_name', 'tweak_name', 'alphabet' ("numeric",
-                "alphabetic" or "alphanumeric"), optional 'is_padded'.
+                "alphabetic" or "alphanumeric"), optional 'is_padded' and
+                'fpe_runtime' ("udf", the default, or "container"; the
+                pushdown type always runs in the container).
         """
         record, platform = await _data_source(data_source)
         data: dict = {
@@ -349,11 +370,8 @@ def register(mcp: FastMCP) -> None:
                 "protection_type": protection_type,
             }
             if protection_type in FPE_TYPES:
-                options = _check_fpe(encryption_fpe_options)
-                options["fpe_runtime"] = (
-                    "container" if protection_type == "encryption-fpe-pushdown"
-                    else "udf")
-                masking["encryption_fpe_options"] = options
+                masking["encryption_fpe_options"] = _check_fpe(
+                    encryption_fpe_options, protection_type)
             elif encryption_fpe_options is not None:
                 raise ValueError(
                     "encryption_fpe_options applies only to an FPE protection type.")

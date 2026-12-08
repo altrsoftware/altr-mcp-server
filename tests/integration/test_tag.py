@@ -284,3 +284,37 @@ async def test_tag_5xx_retry_exhaustion(httpx_mock: HTTPXMock, retry_env, mcp):
     result = await (await get_tool(mcp, "disconnect_tag"))(tag_group_id="tg1")
     assert result["data"]["success"] is False
     assert "Retry exhausted" in result["data"]["message"]
+
+
+FPE = {"key_name": "k", "tweak_name": "t", "alphabet": "numeric"}
+
+
+@pytest.mark.parametrize("protection_type, runtime, sent", [
+    ("encryption-fpe", None, "udf"),
+    ("encryption-fpe", "container", "container"),
+    ("encryption-fpe-pushdown", None, "container"),
+    ("encryption-fpe-pushdown", "container", "container"),
+])
+async def test_connect_tag_sets_the_fpe_runtime_as_the_console_does(
+        httpx_mock: HTTPXMock, test_env, mcp, protection_type, runtime, sent):
+    _sources(httpx_mock, SNOWFLAKE_SOURCE)
+    _connected(httpx_mock)
+    options = {**FPE, **({"fpe_runtime": runtime} if runtime else {})}
+    await (await get_tool(mcp, "connect_tag"))(
+        data_source="Sales", tag_name="PII", schema_name="S",
+        protection_type=protection_type, encryption_fpe_options=options)
+    body = json.loads(_sent(httpx_mock, "PUT")[0].content)
+    assert body["masking"]["encryption_fpe_options"]["fpe_runtime"] == sent
+
+
+@pytest.mark.parametrize("protection_type, runtime, match", [
+    ("encryption-fpe-pushdown", "udf", "only in the encryption container"),
+    ("encryption-fpe", "lambda", r'fpe_runtime must be .*udf.* or .*container'),
+])
+async def test_fpe_runtime_is_refused_where_the_api_refuses_it(
+        httpx_mock: HTTPXMock, test_env, mcp, protection_type, runtime, match):
+    with pytest.raises(REFUSED, match=match):
+        await (await get_tool(mcp, "update_tag"))(
+            tag_group_id="tg1", database_id=1, friendly_name="PII",
+            protection_type=protection_type,
+            encryption_fpe_options={**FPE, "fpe_runtime": runtime})

@@ -92,11 +92,11 @@ Connect a tag to ALTR so masking policies can use it, as the console's Connect T
 | `tag_database` | str | no | Snowflake: the database holding the tag, if not the data source's own |
 | `protection_type` | str | no | Snowflake: `governed` (default), `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
 | `custom_role_provider_enabled` | bool | no | Snowflake: use the custom role provider UDF. Default `false` |
-| `encryption_fpe_options` | dict | FPE types | `key_name`, `tweak_name`, `alphabet` (`numeric`, `alphabetic` or `alphanumeric`), optional `is_padded` |
+| `encryption_fpe_options` | dict | FPE types | `key_name`, `tweak_name`, `alphabet` (`numeric`, `alphabetic` or `alphanumeric`), optional `is_padded` and `fpe_runtime` |
 
 On Databricks the tool sends only the data source and the tag key with `governed-pushdown`, and refuses the Snowflake-only arguments. The tag must already exist in Databricks: ALTR doesn't check, and the connection then fails. A data source that isn't connected yet, or whose connection hasn't been tested, is refused by the API.
 
-For an FPE type the tool sets `fpe_runtime` as the console does: `container` for `encryption-fpe-pushdown`, `udf` otherwise.
+For an FPE type, `fpe_runtime` works as in the console: `encryption-fpe` runs on the ALTR UDF (`udf`, the default) or in the encryption container (`container`); `encryption-fpe-pushdown` always runs in the container.
 
 **Examples:**
 ```python
