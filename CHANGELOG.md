@@ -50,8 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `update_tag` refuses an unknown `protection_type`,
   requires `encryption_fpe_options` (`key_name`, `tweak_name`,
   `alphabet`) for an FPE type and refuses it for any other, and refuses
-  option keys it doesn't know. It takes `fpe_runtime` too. Migration:
-  pass the tag's FPE options on every update of an FPE tag.
+  option keys it doesn't know. It takes `fpe_runtime` too.
+  `protection_type` is required: before, leaving it out turned the tag
+  into a governed tag. Migration: pass the tag's protection type, and its
+  FPE options for an FPE tag, on every update.
 - **Breaking:** `add_rules` applies at most 99 rules per call, in one
   batch. Before, it split a longer list into batches, and every batch
   after the first failed because the policy was still applying the one

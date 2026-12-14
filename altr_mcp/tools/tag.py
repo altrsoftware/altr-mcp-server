@@ -208,21 +208,24 @@ def register(mcp: FastMCP) -> None:
             tag_group_id: str,
             database_id: int,
             friendly_name: str,
-            protection_type: str = "governed",
+            protection_type: str,
             custom_role_provider_enabled: bool = False,
             mask_data_type_list: str | list[str] | None = None,
             encryption_fpe_options: dict | None = None
             ) -> dict:
-        """Change a connected Snowflake tag's masking configuration.
+        """Replace a connected Snowflake tag's masking configuration.
 
         SNOWFLAKE ONLY: the API refuses this for a Databricks tag. The
         console has no edit; it disconnects and connects the tag again.
+        Every setting is replaced: read the tag with
+        `get_tag_details_by_group_id` and pass its current values for
+        anything that should not change.
 
         Args:
             tag_group_id: Tag group identifier from `get_tags`.
             database_id: Numeric ALTR data source ID.
             friendly_name: Display name for the tag in ALTR.
-            protection_type: "governed", "governed-pushdown",
+            protection_type: Required: "governed", "governed-pushdown",
                 "tokenized-vault", "encryption-fpe" or
                 "encryption-fpe-pushdown".
             custom_role_provider_enabled: Enable custom role provider UDF.

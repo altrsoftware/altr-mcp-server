@@ -108,14 +108,14 @@ connect_tag(data_source="Lakehouse", tag_name="pii_level")
 
 ### update_tag
 
-Change a connected Snowflake tag's masking configuration. The console has no edit; it disconnects and connects the tag again. The API refuses this for a Databricks tag.
+Replace a connected Snowflake tag's masking configuration. The console has no edit; it disconnects and connects the tag again. The API refuses this for a Databricks tag. Every setting is replaced, so pass the tag's current values (from `get_tag_details_by_group_id`) for anything that should not change.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `tag_group_id` | str | yes | Tag group identifier from `get_tags` |
 | `database_id` | int | yes | ALTR data source ID |
 | `friendly_name` | str | yes | Display name for the tag in ALTR |
-| `protection_type` | str | no | `governed` (default), `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
+| `protection_type` | str | yes | `governed`, `governed-pushdown`, `tokenized-vault`, `encryption-fpe` or `encryption-fpe-pushdown` |
 | `custom_role_provider_enabled` | bool | no | Enable custom role provider UDF. Default `false` |
 | `mask_data_type_list` | str or list[str] | no | Data types to mask |
 | `encryption_fpe_options` | dict | FPE types | As in `connect_tag` |

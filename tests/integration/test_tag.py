@@ -303,6 +303,12 @@ async def test_update_tag_with_fpe(httpx_mock: HTTPXMock, test_env, mcp):
     assert masking["encryption_fpe_options"]["fpe_runtime"] == "udf"
 
 
+async def test_update_tag_requires_a_protection_type(test_env, mcp):
+    with pytest.raises(REFUSED, match="protection_type"):
+        await (await get_tool(mcp, "update_tag"))(
+            tag_group_id="tg1", database_id=1, friendly_name="PII")
+
+
 async def test_update_tag_refuses_an_unknown_protection_type(test_env, mcp):
     with pytest.raises(REFUSED, match="protection_type must be"):
         await (await get_tool(mcp, "update_tag"))(
@@ -321,7 +327,8 @@ async def test_tag_5xx_retry_exhaustion(httpx_mock: HTTPXMock, retry_env, mcp):
     ("disconnect_tag", {"tag_group_id": "tg1"}),
     ("disconnect_tag_by_details", {"database_id": 1, "database_name": "D",
                                    "schema_name": "S", "tag_name": "PII"}),
-    ("update_tag", {"tag_group_id": "tg1", "database_id": 1, "friendly_name": "PII"}),
+    ("update_tag", {"tag_group_id": "tg1", "database_id": 1, "friendly_name": "PII",
+                    "protection_type": "governed"}),
 ])
 async def test_tag_writes_raise_the_apis_refusal(
         httpx_mock: HTTPXMock, test_env, mcp, tool, kwargs):
