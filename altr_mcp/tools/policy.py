@@ -139,6 +139,17 @@ def _unready(items: list[dict], platform: str) -> list[str]:
     return states
 
 
+def _on_databricks(record: dict) -> bool:
+    """The console's test: metastores, or every affected tag on Databricks.
+
+    A policy whose tag is connected nowhere, or also on Snowflake, is not.
+    """
+    metadata = record.get("metadata") or {}
+    tags = metadata.get("affected_tags") or []
+    return bool(metadata.get("metastores")) or (bool(tags) and all(
+        PLATFORMS.get(t.get("database_type_enum")) == "databricks" for t in tags))
+
+
 async def _policy(policy_id: str) -> dict:
     response = _check(
         await policy.get_policy(policy_id, get_settings().auth),
@@ -452,8 +463,9 @@ def register(mcp: FastMCP) -> None:
             policy_id: Raw policy ID from `get_policies`. Do not URL-encode.
             force: As in the console's "Trouble deleting?" step: removes a
                 FAILED Databricks pushdown policy or FAILED row policy from
-                ALTR even if ALTR can't remove it from the database. Try
-                without it first.
+                ALTR even if ALTR can't remove it from the database. A
+                pushdown policy is Databricks when it has metastores or its
+                tag is connected on Databricks only. Try without it first.
         """
         if force:
             record = await _policy(policy_id)
@@ -466,10 +478,11 @@ def register(mcp: FastMCP) -> None:
                 raise ValueError(
                     f"force applies only to a FAILED policy; this one is "
                     f"{record.get('this_status')}. Delete it without force.")
-            if kind == "PUSHDOWN" and not (
-                    (record.get("metadata") or {}).get("metastores")
-                    or "databricks" in await _tag_connections(record.get("name") or "")):
-                raise ValueError(refusal)
+            if kind == "PUSHDOWN" and not _on_databricks(record):
+                raise ValueError(
+                    refusal + " This policy has no metastores and its tag is "
+                    "not connected on Databricks only, so it is not treated "
+                    "as a Databricks policy.")
         response = _check(
             await policy.delete_altr_policy(policy_id, get_settings().auth, force),
             f"delete policy {policy_id}")

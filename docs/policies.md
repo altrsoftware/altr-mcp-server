@@ -224,4 +224,4 @@ Delete a policy and all its rules. ALTR deletes it in the background. A policy w
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `policy_id` | str | yes | Raw policy ID from `get_policies`. Do not URL-encode |
-| `force` | bool | no | Remove a `FAILED` Databricks pushdown policy or `FAILED` row policy from ALTR even if ALTR can't remove it from the database, as in the console's "Trouble deleting?" step. Try without it first |
+| `force` | bool | no | Remove a `FAILED` Databricks pushdown policy or `FAILED` row policy from ALTR even if ALTR can't remove it from the database, as in the console's "Trouble deleting?" step. A pushdown policy counts as Databricks when it has metastores or its tag is connected on Databricks only. Try without it first |

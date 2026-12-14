@@ -612,35 +612,36 @@ async def test_delete_policy(httpx_mock: HTTPXMock, test_env, mcp):
     assert result["success"] is True
 
 
-@pytest.mark.parametrize("policy_id, extra, tags", [
-    ("PUSHDOWN#p2", {}, [_tag(protection="governed-pushdown", database_type=24)]),
-    ("PUSHDOWN#p3", {"metadata": {"metastores": {"7": {}}}}, []),
-    ("DB#r1", {}, []),
+DBX_TAG = {"tag_name": "PII", "database_type_enum": 24}
+SF_TAG = {"tag_name": "PII", "database_type_enum": 9}
+
+
+@pytest.mark.parametrize("policy_id, metadata", [
+    ("PUSHDOWN#p2", {"affected_tags": [DBX_TAG]}),
+    ("PUSHDOWN#p3", {"metastores": {"7": {}}, "affected_tags": []}),
+    ("DB#r1", {}),
 ])
 async def test_delete_policy_forces_a_failed_databricks_pushdown_or_row_policy(
-        httpx_mock: HTTPXMock, test_env, mcp, policy_id, extra, tags):
-    _policy(httpx_mock, policy_id, status="FAILED", **extra)
-    if tags:
-        _tags(httpx_mock, *tags)
+        httpx_mock: HTTPXMock, test_env, mcp, policy_id, metadata):
+    _policy(httpx_mock, policy_id, status="FAILED", metadata=metadata)
     httpx_mock.add_response(
         method="DELETE", url=f"{BASE}/{_encoded(policy_id)}?force-delete=true",
         status_code=204)
     await (await get_tool(mcp, "delete_policy"))(policy_id=policy_id, force=True)
 
 
-@pytest.mark.parametrize("policy_id, status, tags, match", [
+@pytest.mark.parametrize("policy_id, status, affected, match", [
     ("TAG#p1", "FAILED", [], "only to a Databricks pushdown policy or a row"),
-    ("PUSHDOWN#p2", "FAILED", [_tag(protection="governed-pushdown")],
-     "only to a Databricks pushdown policy or a row"),
+    ("PUSHDOWN#p2", "FAILED", [SF_TAG], "not connected on Databricks only"),
+    ("PUSHDOWN#p2", "FAILED", [DBX_TAG, SF_TAG], "not connected on Databricks only"),
+    # Connected nowhere: the console can't tell the platform and offers no force.
+    ("PUSHDOWN#p2", "FAILED", [], "not connected on Databricks only"),
     ("DB#r1", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
-    # No tag lookup is mocked: the status check must come first.
-    ("PUSHDOWN#p2", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
+    ("PUSHDOWN#p2", "SUCCESS", [DBX_TAG], "only to a FAILED policy; this one is SUCCESS"),
 ])
 async def test_delete_policy_refuses_force_where_the_console_does(
-        httpx_mock: HTTPXMock, test_env, mcp, policy_id, status, tags, match):
-    _policy(httpx_mock, policy_id, status=status)
-    if tags:
-        _tags(httpx_mock, *tags)
+        httpx_mock: HTTPXMock, test_env, mcp, policy_id, status, affected, match):
+    _policy(httpx_mock, policy_id, status=status, metadata={"affected_tags": affected})
     with pytest.raises(REFUSED, match=match):
         await (await get_tool(mcp, "delete_policy"))(policy_id=policy_id, force=True)
 
