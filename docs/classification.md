@@ -777,7 +777,7 @@ Cancel a review-gated job that is still being reviewed. The job moves to CANCELL
 
 Download full results from a completed classification job as JSON. Returns which columns were detected as containing sensitive data along with confidence scores. For interactive exploration, prefer `get_job_findings`.
 
-After reviewing results, check if needed Snowflake tags exist using `get_tags`. If tags are missing, create them in Snowflake before connecting with `connect_tag`.
+After reviewing results, check whether the tags you need are connected using `get_tags`. If a tag is missing, create it in Snowflake or Databricks, then connect it with `connect_tag`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

@@ -37,7 +37,8 @@ GET_LIST_TOOLS = [
     "get_tags", "get_tag_values",
     "get_tag_details_by_group_id", "get_tag_details",
     # policy.py
-    "get_policies", "get_rules", "get_roles", "get_supported_masking_types",
+    "get_policies", "get_policy", "get_rules", "get_roles",
+    "get_supported_masking_types",
     # classification.py
     "get_classifiers", "get_classifier",
     "get_collections", "get_collection", "get_collection_classifiers",
@@ -97,7 +98,7 @@ DESTRUCTIVE_TOOLS = [
     # tag.py
     "disconnect_tag", "disconnect_tag_by_details",
     # policy.py
-    "delete_policy", "delete_rule",
+    "delete_policy", "delete_rule", "set_policy_active",
     # classification.py
     "delete_classifier", "delete_collection",
     "revoke_job_decisions", "revoke_bulk_job_decision",
