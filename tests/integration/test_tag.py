@@ -268,6 +268,29 @@ async def test_get_tag_details(httpx_mock: HTTPXMock, test_env, mcp):
         protection_type="governed")
 
 
+@pytest.mark.parametrize("tool, kwargs", [
+    ("get_tag_details_by_group_id", {"tag_group_id": "tg1"}),
+    ("get_tag_details", {"database_id": 1, "database_name": "D",
+                         "schema_name": "S", "tag_name": "PII"}),
+])
+async def test_tag_lookups_raise_the_apis_error(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, kwargs):
+    httpx_mock.add_response(status_code=404, text="no such tag")
+    with pytest.raises(REFUSED, match="Could not read the tag: HTTP 404"):
+        await (await get_tool(mcp, tool))(**kwargs)
+
+
+async def test_tag_paths_encode_each_segment(httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(
+        url=f"{TAGS}/database/1/database-name/A%2FB/tag-name/P%23I/schema-name/S%3F",
+        json={"item": {}})
+    httpx_mock.add_response(
+        method="DELETE", url=f"{TAGS}/tag/..%2Fx?ignore_errors=false", status_code=202)
+    await (await get_tool(mcp, "get_tag_details"))(
+        database_id=1, database_name="A/B", tag_name="P#I", schema_name="S?")
+    await (await get_tool(mcp, "disconnect_tag"))(tag_group_id="../x")
+
+
 async def test_update_tag_with_fpe(httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(method="PUT", url=f"{TAGS}/tag/tg1", status_code=204)
     await (await get_tool(mcp, "update_tag"))(

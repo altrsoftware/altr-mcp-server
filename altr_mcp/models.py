@@ -88,7 +88,7 @@ class MaskingRule(BaseModel):
     @model_validator(mode="after")
     def _one_value(self):
         if (self.tag_value is None) == (not self.all_values):
-            raise ValueError("give either tag_value or all_values=true, not both")
+            raise ValueError("give exactly one of tag_value or all_values=true")
         return self
 
 

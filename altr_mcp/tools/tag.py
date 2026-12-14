@@ -166,6 +166,8 @@ def register(mcp: FastMCP) -> None:
         """
         settings = get_settings()
         response = await tag.get_tag_by_group_id(tag_group_id, settings.auth)
+        if response.get("success") is False:
+            raise ValueError(f"Could not read the tag: {_failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -196,6 +198,8 @@ def register(mcp: FastMCP) -> None:
         response = await tag.get_tag_by_details(
             database_id, database_name, tag_name, schema_name, settings.auth,
             protection_type)
+        if response.get("success") is False:
+            raise ValueError(f"Could not read the tag: {_failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool()

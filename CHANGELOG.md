@@ -74,7 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. Migration: lowercase `HOUR`, `MONDAY` and the like.
 - **Breaking:** `get_policies`, `get_rules`, `get_tags` and
   `get_tag_values` raise an error when a page fails, instead of returning
-  an empty or partial list. `get_policy` and the policy and tag writes
+  an empty or partial list. `get_policy`, `get_tag_details`,
+  `get_tag_details_by_group_id` and the policy and tag writes
   (`create_policy`, `add_rules`, `update_rule`, `delete_rule`,
   `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`,
   `disconnect_tag`, `disconnect_tag_by_details`) raise the API's error too.

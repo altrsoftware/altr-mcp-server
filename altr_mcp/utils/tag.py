@@ -1,3 +1,5 @@
+import urllib.parse
+
 from altr_mcp.utils import api
 from altr_mcp.utils import database
 from altr_mcp.settings import get_settings
@@ -8,6 +10,10 @@ DATABRICKS = 24
 
 _PAGE = 50
 _VALUES_PAGE = 100
+
+
+def _seg(value) -> str:
+    return urllib.parse.quote(str(value), safe='')
 
 
 def _base() -> str:
@@ -67,7 +73,7 @@ async def find_database(name: str, database_type: str, auth) -> dict | None:
 
 async def delete_altr_tag(tag_group_id: str, auth, ignore_errors: bool = False):
     return await api.request(
-        "DELETE", f"{_base()}/tag/{tag_group_id}", auth,
+        "DELETE", f"{_base()}/tag/{_seg(tag_group_id)}", auth,
         {"ignore_errors": str(ignore_errors).lower()})
 
 
@@ -88,7 +94,7 @@ async def make_altr_tag_values_request(tag_name: str, auth) -> dict:
 
 
 async def get_tag_by_group_id(tag_group_id: str, auth) -> dict:
-    return await api.request("GET", f"{_base()}/tag/{tag_group_id}", auth, {})
+    return await api.request("GET", f"{_base()}/tag/{_seg(tag_group_id)}", auth, {})
 
 
 async def get_tag_by_details(
@@ -97,10 +103,10 @@ async def get_tag_by_details(
         protection_type: str = None) -> dict:
     url = (
         f"{_base()}"
-        f"/database/{db_id}"
-        f"/database-name/{database_name}"
-        f"/tag-name/{tag_name}"
-        f"/schema-name/{schema_name}"
+        f"/database/{_seg(db_id)}"
+        f"/database-name/{_seg(database_name)}"
+        f"/tag-name/{_seg(tag_name)}"
+        f"/schema-name/{_seg(schema_name)}"
     )
     params = {}
     if protection_type is not None:
@@ -111,7 +117,7 @@ async def get_tag_by_details(
 async def create_tag_by_group_id(
         tag_group_id: str, auth, data: dict) -> dict:
     return await api.request(
-        "PUT", f"{_base()}/tag/{tag_group_id}", auth, {}, data)
+        "PUT", f"{_base()}/tag/{_seg(tag_group_id)}", auth, {}, data)
 
 
 async def delete_tag_by_details(auth, data: dict,

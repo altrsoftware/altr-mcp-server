@@ -354,12 +354,12 @@ def register(mcp: FastMCP) -> None:
             platform: "snowflake" or "databricks", needed only when the
                 tag is connected on both.
         """
+        if platform not in (None, "snowflake", "databricks"):
+            raise ValueError('platform must be "snowflake" or "databricks".')
         rules = _parse_rules(rules) if rules not in (None, [], "", "[]") else []
         items = await _tag_items(tag)
         platforms = _connected_platforms(items)
         if platform is not None:
-            if platform not in ("snowflake", "databricks"):
-                raise ValueError('platform must be "snowflake" or "databricks".')
             platforms = {k: v for k, v in platforms.items() if k == platform}
         if not platforms:
             where = f" on {platform}" if platform else ""
