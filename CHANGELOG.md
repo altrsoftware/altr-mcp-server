@@ -81,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`create_policy`, `add_rules`, `update_rule`, `delete_rule`,
   `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`,
   `disconnect_tag`, `disconnect_tag_by_details`) raise the API's error too.
+  Migration: handle the error where a caller read an empty list or a
+  `data` failure as "nothing found".
 - `create_policy`, `add_rules` and `update_rule` check masking levels on
   pushdown policies too, against the platform the tag is connected on.
 - Tool descriptions, the server instructions and the tag and policy docs
