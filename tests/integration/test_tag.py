@@ -303,10 +303,9 @@ async def test_update_tag_with_fpe(httpx_mock: HTTPXMock, test_env, mcp):
     assert masking["encryption_fpe_options"]["fpe_runtime"] == "udf"
 
 
-async def test_update_tag_requires_a_protection_type(test_env, mcp):
-    with pytest.raises(REFUSED, match="protection_type"):
-        await (await get_tool(mcp, "update_tag"))(
-            tag_group_id="tg1", database_id=1, friendly_name="PII")
+async def test_update_tag_requires_a_protection_type(mcp):
+    required = (await mcp.get_tool("update_tag")).parameters["required"]
+    assert "protection_type" in required
 
 
 async def test_update_tag_refuses_an_unknown_protection_type(test_env, mcp):

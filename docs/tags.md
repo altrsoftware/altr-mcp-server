@@ -29,7 +29,7 @@ This server connects existing tags; it does not create tags in Snowflake or Data
 | `get_tag_details_by_group_id` | Get a connected tag by group ID |
 | `get_tag_details` | Get a connected tag by database, schema and name |
 | `connect_tag` | Connect a Snowflake tag or a Databricks governed tag |
-| `update_tag` | Change a Snowflake tag's masking configuration |
+| `update_tag` | Replace a Snowflake tag's masking configuration |
 | `disconnect_tag` | Disconnect a tag by group ID |
 | `disconnect_tag_by_details` | Disconnect a tag by database, schema and name |
 
