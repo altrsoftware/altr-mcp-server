@@ -635,7 +635,8 @@ async def test_delete_policy_forces_a_failed_databricks_pushdown_or_row_policy(
     ("PUSHDOWN#p2", "FAILED", [SF_TAG], "not connected on Databricks only"),
     ("PUSHDOWN#p2", "FAILED", [DBX_TAG, SF_TAG], "not connected on Databricks only"),
     # Connected nowhere: the console can't tell the platform and offers no force.
-    ("PUSHDOWN#p2", "FAILED", [], "not connected on Databricks only"),
+    ("PUSHDOWN#p2", "FAILED", [], "connected nowhere, so its platform is unknown"),
+    ("PUSHDOWN#p2", "FAILED", ["PII"], "not connected on Databricks only"),
     ("DB#r1", "SUCCESS", [], "only to a FAILED policy; this one is SUCCESS"),
     ("PUSHDOWN#p2", "SUCCESS", [DBX_TAG], "only to a FAILED policy; this one is SUCCESS"),
 ])

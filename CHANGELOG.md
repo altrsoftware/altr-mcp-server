@@ -92,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two pages.
 - `get_tags` and `get_tag_values` asked for the first page again and again
   when there was more than one page.
+- `get_tag_details`, `get_tag_details_by_group_id`, `update_tag` and
+  `disconnect_tag` sent a tag, database or schema name containing `/`,
+  `#`, `?` or `%` to the wrong URL. Each path segment is now encoded.
 
 ## [0.11.0]
 

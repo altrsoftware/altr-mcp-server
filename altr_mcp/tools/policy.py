@@ -147,7 +147,9 @@ def _on_databricks(record: dict) -> bool:
     metadata = record.get("metadata") or {}
     tags = metadata.get("affected_tags") or []
     return bool(metadata.get("metastores")) or (bool(tags) and all(
-        PLATFORMS.get(t.get("database_type_enum")) == "databricks" for t in tags))
+        isinstance(t, dict)
+        and PLATFORMS.get(t.get("database_type_enum")) == "databricks"
+        for t in tags))
 
 
 async def _policy(policy_id: str) -> dict:
@@ -479,10 +481,10 @@ def register(mcp: FastMCP) -> None:
                     f"force applies only to a FAILED policy; this one is "
                     f"{record.get('this_status')}. Delete it without force.")
             if kind == "PUSHDOWN" and not _on_databricks(record):
-                raise ValueError(
-                    refusal + " This policy has no metastores and its tag is "
-                    "not connected on Databricks only, so it is not treated "
-                    "as a Databricks policy.")
+                why = ("its tag is connected nowhere, so its platform is unknown"
+                       if not (record.get("metadata") or {}).get("affected_tags")
+                       else "its tag is not connected on Databricks only")
+                raise ValueError(f"{refusal} This policy has no metastores and {why}.")
         response = _check(
             await policy.delete_altr_policy(policy_id, get_settings().auth, force),
             f"delete policy {policy_id}")
