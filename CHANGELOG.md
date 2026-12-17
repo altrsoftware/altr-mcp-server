@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.0]
 
 ### Added
 - `get_policy` returns one policy with its status: PENDING while ALTR
@@ -76,11 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. Migration: lowercase `HOUR`, `MONDAY` and the like.
 - **Breaking:** `get_policies`, `get_rules`, `get_tags` and
   `get_tag_values` raise an error when a page fails, instead of returning
-  an empty or partial list. `get_policy`, `get_tag_details`,
+  an empty or partial list. `get_tag_details`,
   `get_tag_details_by_group_id` and the policy and tag writes
   (`create_policy`, `add_rules`, `update_rule`, `delete_rule`,
-  `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`,
-  `disconnect_tag`, `disconnect_tag_by_details`) raise the API's error too.
+  `delete_policy`, `connect_tag`, `update_tag`, `disconnect_tag`,
+  `disconnect_tag_by_details`) raise the API's error too.
+  Migration: handle the tool error (MCP `isError`) instead of checking
+  `data.success`; a failed listing no longer reads as an empty list.
 - `create_policy`, `add_rules` and `update_rule` check masking levels on
   pushdown policies too, against the platform the tag is connected on.
 - Tool descriptions, the server instructions and the tag and policy docs
