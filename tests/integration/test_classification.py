@@ -606,20 +606,35 @@ async def test_get_altr_managed_timestamp(
     assert result["data"]["timestamp"] == "2026-08-03T00:00:00Z"
 
 
-async def test_list_altr_managed_classifiers_with_pagination_args(
+async def test_list_altr_managed_classifiers_takes_no_paging(mcp):
+    """The API returns the whole collection, so there is nothing to page."""
+    tool = await mcp.get_tool("list_altr_managed_classifiers")
+    assert set(tool.parameters["properties"]) == {"collection"}
+
+
+async def test_get_job_coverage(httpx_mock: HTTPXMock, test_env, mcp):
+    """get_job_coverage reads /coverage with the job ID encoded."""
+    httpx_mock.add_response(json={"tables_total": 3, "tables_skipped": 1})
+    fn = await get_tool(mcp, "get_job_coverage")
+    result = await fn(job_id="j/1")
+    assert result["data"]["tables_skipped"] == 1
+    request = httpx_mock.get_requests()[0]
+    assert request.method == "GET"
+    assert request.url.raw_path.decode().endswith("/v1/jobs/j%2F1/coverage")
+
+
+async def test_get_collections_filters_by_name(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """limit and contiguous_id are forwarded."""
-    httpx_mock.add_response(json={"classifiers": []})
-    fn = await get_tool(mcp, "list_altr_managed_classifiers")
-    result = await fn(limit=10, contiguous_id="tok")
-    assert result["success"] is True
-    url = str(httpx_mock.get_requests()[0].url)
-    assert "limit=10" in url and "contiguous_id=tok" in url
+    """name is sent as the API's contains filter."""
+    httpx_mock.add_response(json={"collections": []})
+    fn = await get_tool(mcp, "get_collections")
+    await fn(name="pii")
+    assert httpx_mock.get_requests()[0].url.params["name"] == "pii"
 
 
 async def test_list_altr_managed_classifiers_without_args(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """Both arguments are optional."""
+    """collection is optional."""
     httpx_mock.add_response(json={"classifiers": []})
     fn = await get_tool(mcp, "list_altr_managed_classifiers")
     result = await fn()
@@ -902,8 +917,8 @@ async def test_get_job_decisions_without_filters(
 
 async def test_revoke_job_decisions_at_full_scope(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """revoke_job_decisions DELETEs with every scope field as a param."""
-    httpx_mock.add_response(json={"revoked": 1})
+    """revoke_job_decisions sends every scope field in the JSON body."""
+    httpx_mock.add_response(status_code=204)
     fn = await get_tool(mcp, "revoke_job_decisions")
     result = await fn(
         job_id="j-1", database="DB", schema="SCH", table="TBL",
@@ -911,20 +926,27 @@ async def test_revoke_job_decisions_at_full_scope(
     assert result["success"] is True
     request = httpx_mock.get_requests()[0]
     assert request.method == "DELETE"
-    url = str(request.url)
-    for expected in ("database=DB", "schema=SCH", "table=TBL",
-                     "column=COL", "classifier_name=SSN"):
-        assert expected in url
+    assert request.url.path.endswith("/v1/jobs/j-1/decisions")
+    assert not str(request.url.params)
+    assert json.loads(request.content) == {
+        "database": "DB", "schema": "SCH", "table": "TBL",
+        "column": "COL", "classifier_name": "SSN"}
 
 
-async def test_revoke_job_decisions_job_wide(
+async def test_revoke_job_decisions_sends_only_given_fields(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """Omitting every scope field revokes across the whole job."""
-    httpx_mock.add_response(json={"revoked": 99})
+    """A database-level revoke sends only the database."""
+    httpx_mock.add_response(status_code=204)
     fn = await get_tool(mcp, "revoke_job_decisions")
-    result = await fn(job_id="j-1")
-    assert result["success"] is True
-    assert not str(httpx_mock.get_requests()[0].url.params)
+    await fn(job_id="j-1", database="DB")
+    assert json.loads(httpx_mock.get_requests()[0].content) == {
+        "database": "DB"}
+
+
+async def test_revoke_job_decisions_requires_a_database(mcp):
+    """The engine refuses a revoke without a database, so the tool does."""
+    tool = await mcp.get_tool("revoke_job_decisions")
+    assert "database" in tool.parameters["required"]
 
 
 async def test_get_job_review_status(httpx_mock: HTTPXMock, test_env, mcp):

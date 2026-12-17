@@ -1,4 +1,4 @@
-# Classification Tools (52 tools)
+# Classification Tools (53 tools)
 
 Discover sensitive data in your databases using automated classification. Manage classifiers, group them into collections, and run classification jobs that scan columns for PII, financial data, and other sensitive patterns. Supports Snowflake, OLTP, and Databricks (GDLP only). Single files can also be classified directly with `scan_object`.
 
@@ -29,6 +29,7 @@ Discover sensitive data in your databases using automated classification. Manage
 | `get_active_jobs` | List all currently running or paused jobs |
 | `get_job` | Get details for a single job |
 | `get_job_summary` | Get per-classifier detection counts for a completed job |
+| `get_job_coverage` | Show which tables a job classified, skipped or failed |
 | `list_report_groups` | List reports grouped by collection, method and datasource |
 | `list_report_group_runs` | List a report group's runs |
 | `get_job_exclusions` | Show which exclusion paths a job applied and which matched nothing |
@@ -127,7 +128,7 @@ List all available data classifiers in ALTR. Includes both ALTR-managed and cust
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `prefix` | str | no | Only classifiers whose names start with this, e.g. `email` matches `email_address` |
+| `prefix` | str | no | Only classifiers whose names contain this, ignoring case, e.g. `email` matches `email_address` and `work_email` |
 | `order_by` | str | no | `name` or `collection_count` (how many collections use each classifier) |
 | `sort_order` | str | no | `asc` or `desc` |
 | `exclude_collection` | str | no | Leave out classifiers already in this collection |
@@ -216,6 +217,7 @@ List classifier collections (groups of classifiers used for classification jobs)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `name` | str | no | Only collections whose names contain this, ignoring case |
 | `sort_order` | str | no | `asc` or `desc` by collection name |
 
 ---
@@ -271,7 +273,7 @@ List classifiers that belong to a collection.
 | `collection_name` | str | yes | Collection name to inspect |
 | `limit` | int | no | Max items to return |
 | `contiguous_id` | str | no | Pagination token |
-| `prefix` | str | no | Only classifiers whose names start with this |
+| `prefix` | str | no | Only classifiers whose names contain this, ignoring case |
 | `sort_order` | str | no | `asc` or `desc` by classifier name |
 
 ---
@@ -327,7 +329,7 @@ List the key:value tags in use across your classifiers, both on classifiers and 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `key` | str | no | Only tags with this exact key (the part before `:`) |
-| `prefix` | str | no | Only tags whose full `key:value` starts with this |
+| `prefix` | str | no | Only tags whose full `key:value` contains this, ignoring case |
 | `limit` | int | no | Max tags per page (default 100, max 500) |
 | `contiguous_id` | str | no | Pagination token |
 
@@ -355,12 +357,10 @@ Check whether a newer version of an ALTR-managed collection is available. Return
 
 ### list_altr_managed_classifiers
 
-List available ALTR-managed (prebuilt) classifiers. Shows the canonical set maintained by ALTR; call `import_altr_managed_classifiers` to sync them into your org.
+List available ALTR-managed (prebuilt) classifiers. Shows the canonical set maintained by ALTR; call `import_altr_managed_classifiers` to sync them into your org. Returns every classifier in the collection in one response.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `limit` | int | no | Max items to return |
-| `contiguous_id` | str | no | Pagination token |
 | `collection` | str | no | Managed collection slug: `regex` (default, the "ALTR Managed" collection), `gdlp`, `aws-comprehend`, `snowflake-native`, `stoplight` |
 
 ---
@@ -411,11 +411,21 @@ Get details for a single classification job by ID.
 
 ### get_job_summary
 
-Get an inline per-classifier detection count summary for a completed job. Faster than `get_classification_report` because it skips the presigned S3 round-trip.
+Get an inline per-classifier detection count summary for a completed job. Faster than `get_classification_report` because it skips the presigned S3 round-trip. To see which tables were skipped or failed, use `get_job_coverage`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `job_id` | str | yes | COMPLETED job identifier |
+
+---
+
+### get_job_coverage
+
+Show how much of its scope a job covered: how many of the tables it listed were classified, skipped and failed, the reasons, and per-schema and per-table lists with each one's status and reason code (for example a missing privilege). The lists are capped; `schemas_truncated` or `tables_truncated` is true when more were left out. Works in every job state, as the console's Not Classified section does. Fails with HTTP 404 when the job reported no coverage.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `job_id` | str | yes | Job identifier from a create-job tool or `get_jobs` |
 
 ---
 
@@ -493,7 +503,7 @@ Run a classification scan on a Databricks connection, as the console does. Datab
 
 ### create_oltp_job
 
-Run a classification scan on a database repository through a classifier agent, as the console does. The scan runs on the agent, in your network, except that Google DLP and Amazon Comprehend conditions send sampled values to those services under the agent's own Google Cloud and AWS credentials; a collection with either kind fails the scan at start if the agent isn't configured for it. Supports Oracle, MSSQL, PostgreSQL, MySQL, MongoDB and Cassandra repositories; for S3 and filesystem repositories use `create_file_classification_job`. Sends `classification_type` `5` (ALTR Native) and every condition type except `SNOWFLAKE_NATIVE`.
+Run a classification scan on a database repository through a classifier agent, as the console does. The scan runs on the agent, in your network, except that Google DLP and Amazon Comprehend conditions send sampled values to those services under the agent's own Google Cloud and AWS credentials; a collection with either kind fails the scan at start if the agent isn't configured for it. Supports Oracle, MSSQL, PostgreSQL, Db2, MySQL, MongoDB and Cassandra repositories; for S3 and filesystem repositories use `create_file_classification_job`. Sends `classification_type` `5` (ALTR Native) and every condition type except `SNOWFLAKE_NATIVE`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -503,7 +513,7 @@ Run a classification scan on a database repository through a classifier agent, a
 | `collection_name` | str | yes | Collection to run; it must contain classifiers |
 | `database` | str | no | Scan only this database. On Oracle this is the connection's service name |
 | `schema` | str | no | Scan only this schema (requires `database`). MySQL, MongoDB and Cassandra have no schema level |
-| `table` | str | no | Scan only this table or collection. Requires `database`, and `schema` on Oracle, MSSQL and PostgreSQL |
+| `table` | str | no | Scan only this table or collection. Requires `database`, and `schema` on Oracle, MSSQL, PostgreSQL and Db2 |
 | `exclude` | str or list[str] | no | Objects to skip, relative to the scope: `schema` or `schema.table` under a database, or a table name on MySQL, MongoDB and Cassandra. At most 100 |
 | `sid` | str | no | Oracle only, for an unscoped scan: the SID to connect with |
 | `service_name` | str | no | Oracle only: the service name to connect with. A scoped Oracle scan always connects by service name, which is also its database |
@@ -702,16 +712,16 @@ List human review decisions recorded for a classification job.
 
 ### revoke_job_decisions
 
-Remove previously recorded review decisions. Revoked findings return to `pending` status. Scope works the same as `record_job_decision`.
+Remove the review decision recorded at exactly this scope, the same scope given to `record_job_decision`. The findings it covered return to `pending` unless a narrower decision still covers them. Fails with HTTP 404 when no decision was recorded at this exact scope; list them with `get_job_decisions`. To undo a bulk decision, use `revoke_bulk_job_decision`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `job_id` | str | yes | Job identifier |
-| `database` | str | no | Scope to this database |
-| `schema` | str | no | Scope to this schema |
-| `table` | str | no | Scope to this table |
-| `column` | str | no | Scope to this column |
-| `classifier_name` | str | no | Scope to this classifier |
+| `job_id` | str | yes | Identifier of a job whose report is not yet confirmed |
+| `database` | str | yes | Database of the decision |
+| `schema` | str | no | Schema of the decision (requires `database`) |
+| `table` | str | no | Table of the decision (requires `schema`) |
+| `column` | str | no | Column of the decision (requires `table`) |
+| `classifier_name` | str | no | Classifier of the decision |
 
 ---
 

@@ -44,6 +44,7 @@ GET_LIST_TOOLS = [
     "get_collections", "get_collection", "get_collection_classifiers",
     "get_altr_managed_timestamp", "list_altr_managed_classifiers",
     "get_jobs", "get_active_jobs", "get_job", "get_job_summary",
+    "get_job_coverage",
     "get_job_findings", "get_job_findings_schemas", "get_job_findings_tables",
     "get_job_findings_columns", "get_job_findings_classifiers",
     "get_job_findings_lineage",

@@ -22,7 +22,7 @@ MAX_FILES = 2147483647
 # database in `schema`, which is how the agent names the namespace.
 TWO_LEVEL_REPO_TYPES = {"mysql", "mongodb", "cassandra"}
 FILE_REPO_TYPES = {"s3", "filesystem"}
-RELATIONAL_REPO_TYPES = {"oracle", "mssql", "postgres"} | TWO_LEVEL_REPO_TYPES
+RELATIONAL_REPO_TYPES = {"oracle", "mssql", "postgres", "db2"} | TWO_LEVEL_REPO_TYPES
 METADATA_MAP_POLICIES = ("hashed", "plaintext", "none")
 METADATA_MAP_FORMATS = ("csv", "json", "xml", "html", "yaml")
 

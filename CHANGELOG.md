@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `get_job_coverage` shows which tables a classification job classified,
+  skipped or failed, and why, as the console's Not Classified section does.
+- `get_collections` takes `name`, to find collections whose names contain
+  it.
+- `create_oltp_job` classifies Db2 repositories, with database, schema and
+  table levels.
+
+### Changed
+- **Breaking:** `revoke_job_decisions` requires `database`, as the API
+  does, and revokes the decision recorded at exactly the given scope.
+  Migration: pass the database of the decision to revoke.
+- **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
+  `contiguous_id`. The API ignores them and returns the whole collection.
+  Migration: drop them.
+
+### Fixed
+- `revoke_job_decisions` failed on every call: it sent its scope as query
+  parameters, and the API reads it only from the request body.
+- `get_classifiers`, `get_collection_classifiers` and
+  `list_classifier_tags` describe `prefix` as the API applies it: a match
+  anywhere in the name, ignoring case.
+
 ## [0.12.0]
 
 ### Added
