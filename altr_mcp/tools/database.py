@@ -299,7 +299,8 @@ def register(mcp: FastMCP) -> None:
 
         Databricks: friendly_database_name, databricks_service_principal_id,
         oauth_secret and databricks_cluster_id. A new service principal
-        needs its oauth_secret. After a new secret or cluster, ALTR checks
+        needs its oauth_secret; a new secret alone keeps the stored
+        service principal. After a new secret or cluster, ALTR checks
         the connection again, as the console does.
 
         reinvoke=true retries a Snowflake data source whose connection
