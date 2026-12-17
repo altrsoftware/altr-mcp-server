@@ -763,9 +763,10 @@ def register(mcp: FastMCP) -> None:
         tables_failed), the reasons, and per-schema and per-table lists with
         each one's status and reason code (for example a missing privilege).
         The lists are capped; schemas_truncated or tables_truncated is true
-        when more were left out. Works in every job state, as the console's
-        Not Classified section does. Fails with HTTP 404 when the job
-        reported no coverage.
+        when more were left out. Works once the job awaits review, has
+        completed or has failed, as the console's Not Classified section
+        does. Fails with HTTP 404 while the job is still running, or when
+        the job reported no coverage.
 
         Args:
             job_id: Job identifier from a create-job tool or `get_jobs`.

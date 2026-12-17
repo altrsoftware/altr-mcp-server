@@ -47,7 +47,7 @@ Discover sensitive data in your databases using automated classification. Manage
 | `get_job_findings_leaves` | List every finding in a job in one paginated stream |
 | `record_job_decision` | Approve or reject classification findings |
 | `get_job_decisions` | List review decisions recorded for a job |
-| `revoke_job_decisions` | Remove previously recorded decisions |
+| `revoke_job_decisions` | Remove the decision recorded at an exact scope |
 | `record_bulk_job_decision` | Approve or reject every undecided finding matching a filter |
 | `revoke_bulk_job_decision` | Undo a bulk decision |
 | `get_job_review_status` | Get approved/rejected/pending counts for a job |
@@ -421,7 +421,7 @@ Get an inline per-classifier detection count summary for a completed job. Faster
 
 ### get_job_coverage
 
-Show how much of its scope a job covered: how many of the tables it listed were classified, skipped and failed, the reasons, and per-schema and per-table lists with each one's status and reason code (for example a missing privilege). The lists are capped; `schemas_truncated` or `tables_truncated` is true when more were left out. Works in every job state, as the console's Not Classified section does. Fails with HTTP 404 when the job reported no coverage.
+Show how much of its scope a job covered: how many of the tables it listed were classified, skipped and failed, the reasons, and per-schema and per-table lists with each one's status and reason code (for example a missing privilege). The lists are capped; `schemas_truncated` or `tables_truncated` is true when more were left out. Works once the job awaits review, has completed or has failed, as the console's Not Classified section does. Fails with HTTP 404 while the job is still running, or when the job reported no coverage.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
