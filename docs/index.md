@@ -6,7 +6,7 @@ Tools for managing data security on the ALTR platform.
 
 ## Domains
 
-- [Databases](databases.md) — Connect, manage, and monitor database connections (8 tools)
+- [Databases](databases.md) — Connect, manage, and monitor database connections (10 tools)
 - [Tags](tags.md) — Connect Snowflake tags and Databricks governed tags for masking policies (8 tools)
 - [Policies & Rules](policies.md) — Create masking policies with their per-role rules, turn them off and on, and check their status; includes `get_roles` and `get_supported_masking_types` (11 tools)
 - [Classification](classification.md) — Run automated data classification scans and manage classifiers; includes Snowflake/Databricks GDLP, on-demand OLTP scans, findings tree navigation, human review decisions, report groups, and single-file scans (52 tools)

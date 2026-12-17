@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `get_database` returns one data source's connection settings, and
+  `get_database_status` its connection state and missing permissions, as
+  the console's data source drawer and status column show them.
+
+### Changed
+- **Breaking:** `create_database` connects Snowflake through a service
+  user, as the console does: `service_user_id` is required, and it takes
+  `max_number_of_connections`, `warehouse_name` and `snowflake_role`.
+  `database_type` and password auth (`database_username`,
+  `database_password`, `hostname`, `database_port`) are gone. Migration:
+  create a Snowflake service user and pass its ID.
+- **Breaking:** `create_databricks_database` takes
+  `databricks_service_principal_id`, `oauth_secret` and an optional
+  `databricks_cluster_id` (serverless when omitted), as the console does.
+  `database_name`, `database_username`, `database_password` and
+  `service_user_id` are gone. Migration: pass the service principal's
+  application ID and an OAuth secret.
+- **Breaking:** `update_database` takes the settings the console's edit
+  drawer changes, and refuses another platform's settings. New:
+  `fpe_runtime_database` and `fpe_runtime_schema` (together),
+  `databricks_service_principal_id`, `oauth_secret` and
+  `databricks_cluster_id`. Gone: `max_number_of_batches`,
+  `connection_string`, `database_username`, `database_password`,
+  `should_classify`, `data_usage_history` and `classification_type`.
+  Changing the Snowflake service user, warehouse or role resends the other
+  two from the stored values, and a new Databricks secret or cluster is
+  followed by a connection check, as in the console. Migration: drop the
+  removed arguments; pass `oauth_secret` instead of `database_password`
+  for Databricks.
+
+### Fixed
+- `create_databricks_database` failed on every call: it never sent the
+  service principal the API requires.
+- Changing only the role or warehouse of a Snowflake data source could
+  reconnect it without its stored warehouse.
+
 ## [0.12.0]
 
 ### Added
