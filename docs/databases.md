@@ -1,6 +1,6 @@
-# Database Tools (8 tools)
+# Database Tools (10 tools)
 
-Manage database connections in ALTR. Connect new data sources (Snowflake, Databricks, OLTP), update connection properties, check status, and remove databases.
+Manage database connections in ALTR. Connect Snowflake and Databricks data sources, update their settings, check their connection, and remove them.
 
 ## Tool Summary
 
@@ -9,10 +9,12 @@ Manage database connections in ALTR. Connect new data sources (Snowflake, Databr
 | `get_databases` | List all databases connected to ALTR |
 | `get_database_id` | Get the numeric ALTR database ID for a database name |
 | `get_service_users` | List service users available for connections |
-| `create_database` | Connect a new Snowflake or OLTP database |
-| `create_databricks_database` | Connect a Databricks workspace |
-| `update_database` | Update a database connection's properties |
-| `trigger_database_status_sync` | Trigger a database status sync |
+| `get_database` | Get one data source's connection settings |
+| `get_database_status` | Check a data source's connection and missing permissions |
+| `create_database` | Connect a Snowflake database through a service user |
+| `create_databricks_database` | Connect a Databricks workspace through a service principal |
+| `update_database` | Change a data source's settings |
+| `trigger_database_status_sync` | Check a data source's connection again |
 | `disconnect_database` | Disconnect and remove a database from ALTR |
 
 ## Tool Details
@@ -37,78 +39,90 @@ Get the ALTR database ID for a database name. Required before creating classific
 
 ### get_service_users
 
-List service users available for database connections. Returns service user IDs needed for `create_database` (Snowflake keypair auth) and `create_databricks_database` (Databricks token auth).
+List service users available for database connections. Returns the Snowflake service user IDs `create_database` needs. Service users are Snowflake only; Databricks connects through a service principal.
 
 **Parameters:** None
 
 ---
 
-### create_database
+### get_database
 
-Connect a new Snowflake or OLTP data source to the ALTR platform. For Databricks, use `create_databricks_database` instead. Supports two authentication modes:
-
-1. **Service user (keypair auth -- recommended for Snowflake):** Provide `service_user_id` from `get_service_users`. No password, hostname, or port needed.
-2. **Password auth:** Provide `database_username`, `database_password`, `hostname`, and `database_port`.
+Get one data source's connection settings, as the console's edit drawer shows them: its name, type, hostname, whether it is connected and connecting (`isConnected`, `inProgress`), `lastConnectedTime`, the service user, warehouse and role (Snowflake), the service principal and compute cluster (Databricks), and the FPE runtime location. Passwords and secrets are never returned.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `friendly_database_name` | str | yes | Display name for the database in ALTR |
-| `database_type` | str | yes | Database type (e.g. `"snowflake_external_functions"`) |
-| `database_name` | str | yes | Actual database name (e.g. `"MY_DATABASE_NAME"`) |
-| `service_user_id` | str | no | Service user ID from `get_service_users` for keypair auth |
-| `database_username` | str | no | Username (password auth only) |
-| `database_password` | str | no | Password (password auth only) |
-| `hostname` | str | no | Database server hostname (password auth only) |
-| `database_port` | int | no | Database server port (password auth only) |
+| `database_id` | int | yes | Numeric ALTR database ID (from `get_databases`) |
+
+---
+
+### get_database_status
+
+Check a data source's connection, as the console's status column does. Returns `isConnected`, `inProgress` (ALTR is still connecting or applying a change), `lastConnectedTime`, `missingPermissions` (true when ALTR lacks a grant) and `missingPermissionsDescription`, which describes each missing grant. Call it after connecting or updating a data source, and after `trigger_database_status_sync`.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `database_id` | int | yes | Numeric ALTR database ID (from `get_databases`) |
+
+---
+
+### create_database
+
+Connect a Snowflake database to ALTR through a service user, as the console does. The service user (from `get_service_users`) carries the account, hostname and key pair. For Databricks, use `create_databricks_database`. ALTR connects in the background: check with `get_database_status` until `inProgress` is false.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `friendly_database_name` | str | yes | Display name for the data source in ALTR |
+| `database_name` | str | yes | Snowflake database name (e.g. `"MY_DATABASE"`) |
+| `service_user_id` | str | yes | Service user ID from `get_service_users` |
+| `max_number_of_connections` | int | no | Max concurrent connections (default 5) |
+| `warehouse_name` | str | no | Snowflake warehouse to use. Defaults to the service user's |
+| `snowflake_role` | str | no | Snowflake role to use. Defaults to the service user's |
 
 ---
 
 ### create_databricks_database
 
-Connect a Databricks workspace to the ALTR platform. Supports two authentication modes:
-
-1. **Service user (token auth -- recommended):** Provide `service_user_id` from `get_service_users`.
-2. **Password auth:** Provide `database_username` and `database_password`.
-
-After creation, use `get_databases` to confirm the connection. The `database_id` returned is required for `create_databricks_job`.
+Connect a Databricks workspace to ALTR through a service principal, as the console does. ALTR signs in with the service principal's OAuth secret, which is stored encrypted and never returned. ALTR connects in the background: check with `get_database_status` until `inProgress` is false. The `database_id` returned is required for `create_databricks_job`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `friendly_database_name` | str | yes | Display name for the database in ALTR |
-| `database_name` | str | yes | Databricks catalog or workspace name |
-| `hostname` | str | yes | Databricks workspace URL (e.g. `"https://adb-1234567890.azuredatabricks.net"`) |
-| `service_user_id` | str | no | Service user ID from `get_service_users` for token auth |
-| `database_username` | str | no | Username (password auth only) |
-| `database_password` | str | no | Password or personal access token (password auth only) |
+| `friendly_database_name` | str | yes | Display name for the data source in ALTR |
+| `hostname` | str | yes | Workspace URL with https (e.g. `"https://adb-1234567890.azuredatabricks.net"`) |
+| `databricks_service_principal_id` | str | yes | The service principal's application ID (a UUID) |
+| `oauth_secret` | str | yes | An OAuth secret of that service principal |
+| `databricks_cluster_id` | str | no | Compute cluster to run on, at most 128 characters. Omit to run on serverless compute |
 
 ---
 
 ### update_database
 
-Update a database connection's properties. Only the fields you provide will be updated; omitted fields remain unchanged.
+Change a data source's settings, as the console's edit drawer does. Only the settings you pass change; read the current ones with `get_database`.
+
+- **Snowflake:** `friendly_database_name`, `max_number_of_connections`, `service_user_id`, `warehouse_name`, `snowflake_role` and the FPE runtime location. Changing the service user, warehouse or role makes ALTR reconnect; the others are kept from the stored values, and a new service user must have the same hostname. The FPE runtime location takes `fpe_runtime_database` and `fpe_runtime_schema` together; pass `""` for both to clear it. It can't change while FPE columns or tags use it.
+- **Databricks:** `friendly_database_name`, `databricks_service_principal_id`, `oauth_secret` and `databricks_cluster_id`. A new service principal needs its `oauth_secret`; a new secret alone keeps the stored service principal. After a new secret or cluster, ALTR checks the connection again, as the console does; that check's response is returned as `status_sync`.
+
+`reinvoke=true` retries a Snowflake data source whose connection failed, as the console's Retry Connection button does; pass nothing else with it. Credential and cluster changes are refused while ALTR is still connecting (`inProgress`).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `database_id` | int | yes | Numeric ALTR database ID (from `get_databases`) |
-| `friendly_database_name` | str | no | Updated display name |
-| `max_number_of_connections` | int | no | Max concurrent connections |
-| `max_number_of_batches` | int | no | Max concurrent batches |
-| `service_user_id` | str | no | Service user identifier |
-| `connection_string` | str | no | Database connection string |
-| `database_password` | str | no | Updated password |
-| `database_username` | str | no | Updated username |
-| `snowflake_role` | str | no | Snowflake role to use |
-| `warehouse_name` | str | no | Snowflake warehouse to use |
-| `should_classify` | bool | no | Enable/disable classification |
-| `data_usage_history` | bool | no | Enable/disable data usage history |
-| `classification_type` | str | no | Classification type code |
-| `reinvoke` | bool | no | Trigger reinvocation of database setup |
+| `friendly_database_name` | str | no | New display name |
+| `max_number_of_connections` | int | no | Max concurrent connections (Snowflake) |
+| `service_user_id` | str | no | Service user ID from `get_service_users` (Snowflake) |
+| `warehouse_name` | str | no | Snowflake warehouse |
+| `snowflake_role` | str | no | Snowflake role |
+| `fpe_runtime_database` | str | no | Database of the FPE runtime location (Snowflake) |
+| `fpe_runtime_schema` | str | no | Schema of the FPE runtime location (Snowflake) |
+| `databricks_service_principal_id` | str | no | Service principal application ID (Databricks) |
+| `oauth_secret` | str | no | The service principal's OAuth secret (Databricks) |
+| `databricks_cluster_id` | str | no | Compute cluster ID (Databricks); `""` runs on serverless compute |
+| `reinvoke` | bool | no | Retry a failed Snowflake connection. Default: `false` |
 
 ---
 
 ### trigger_database_status_sync
 
-Trigger a database status sync. Sets the database to "in progress" until the status check completes. Use `get_databases` afterward to see the updated status.
+Check a data source's connection again, as the console's Check Connection button does. Sets `inProgress` until the check finishes; read the result with `get_database_status`. Refused with HTTP 400 while a check or change is already in progress.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -118,9 +132,9 @@ Trigger a database status sync. Sets the database to "in progress" until the sta
 
 ### disconnect_database
 
-Disconnect and remove a database from ALTR. Permanently removes the ALTR connection — does not affect the actual database.
+Disconnect a data source from ALTR; the database itself is not affected. Refused while columns are protected, row policies, connected Snowflake tags or Databricks pushdown policies still use it, and while ALTR is connecting (`inProgress`). A Snowflake data source is removed in the background.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `database_id` | int | yes | Numeric ALTR database ID (from `get_databases`) |
-| `ignore_errors` | bool | no | If true, force removal even if cleanup fails. Default: `false` |
+| `ignore_errors` | bool | no | Snowflake only: force removal even if cleanup in Snowflake fails, as the console's Force Remove does. ALTR objects may then be left in Snowflake to review by hand. Default: `false` |

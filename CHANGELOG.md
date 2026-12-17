@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it.
 - `create_oltp_job` classifies Db2 repositories, with database, schema and
   table levels.
+- `get_database` returns one data source's connection settings, and
+  `get_database_status` its connection state and missing permissions, as
+  the console's data source drawer and status column show them.
 
 ### Changed
 - **Breaking:** `revoke_job_decisions` requires `database`, as the API
@@ -22,6 +25,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
   `contiguous_id`. The API ignores them and returns the whole collection.
   Migration: drop them.
+- **Breaking:** `create_database` connects Snowflake through a service
+  user, as the console does: `service_user_id` is required, and it takes
+  `max_number_of_connections`, `warehouse_name` and `snowflake_role`.
+  `database_type` and password auth (`database_username`,
+  `database_password`, `hostname`, `database_port`) are gone. Migration:
+  create a Snowflake service user and pass its ID.
+- **Breaking:** `create_databricks_database` takes
+  `databricks_service_principal_id`, `oauth_secret` and an optional
+  `databricks_cluster_id` (serverless when omitted), as the console does.
+  `database_name`, `database_username`, `database_password` and
+  `service_user_id` are gone. Migration: pass the service principal's
+  application ID and an OAuth secret.
+- **Breaking:** `update_database` takes the settings the console's edit
+  drawer changes, and refuses another platform's settings. New:
+  `fpe_runtime_database` and `fpe_runtime_schema` (together),
+  `databricks_service_principal_id`, `oauth_secret` and
+  `databricks_cluster_id`. Gone: `max_number_of_batches`,
+  `connection_string`, `database_username`, `database_password`,
+  `should_classify`, `data_usage_history` and `classification_type`.
+  Changing the Snowflake service user, warehouse or role resends the other
+  two from the stored values, and a new Databricks secret or cluster is
+  followed by a connection check, as in the console. Migration: drop the
+  removed arguments; pass `oauth_secret` instead of `database_password`
+  for Databricks.
 
 ### Fixed
 - `revoke_job_decisions` failed on every call: it sent its scope as query
@@ -29,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_classifiers`, `get_collection_classifiers` and
   `list_classifier_tags` describe `prefix` as the API applies it: a match
   anywhere in the name, ignoring case.
+- `create_databricks_database` failed on every call: it never sent the
+  service principal the API requires.
+- Changing only the role or warehouse of a Snowflake data source failed:
+  the API needs the service user with any credential change on a
+  service-user data source. The tool now fills in the stored service user,
+  warehouse and role that the change leaves out.
 
 ## [0.12.0]
 

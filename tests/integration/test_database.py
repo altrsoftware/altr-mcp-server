@@ -13,6 +13,11 @@ from altr_mcp.tools.database import register
 from tests.integration.conftest import get_tool
 
 
+BASE = "https://altrnet.live.altr.com"
+HOST = "https://adb-1234567890.azuredatabricks.net"
+SP = "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b"
+
+
 @pytest.fixture
 def mcp():
     _mcp = FastMCP("test")
@@ -121,150 +126,276 @@ async def test_get_service_users_happy_path(
     assert result["error"] is None
 
 
+# ── get_database / get_database_status ──────────────────────────────────────
+
+SF_STORED = {"id": 42, "databaseType": "snowflake_external_functions",
+             "serviceUserID": "su-1", "warehouseName": "WH",
+             "snowflakeRole": "ALTR_ROLE", "inProgress": 0}
+DBX_STORED = {"id": 7, "databaseType": "databricks",
+              "databricksServicePrincipalId": SP, "inProgress": 0}
+
+
+def _stored(httpx_mock, record):
+    httpx_mock.add_response(
+        method="GET", json={"data": record, "success": True})
+
+
+def _bodies(httpx_mock):
+    return [(r.method, r.url.path, json.loads(r.content) if r.content else None)
+            for r in httpx_mock.get_requests()]
+
+
+async def test_get_database_reads_one_data_source(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    fn = await get_tool(mcp, "get_database")
+    result = await fn(database_id=42)
+    assert result["data"]["data"]["warehouseName"] == "WH"
+    assert httpx_mock.get_request().url.path == "/api/databases/42"
+
+
+async def test_get_database_status_reads_the_status(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json={"data": {"isConnected": True}, "success": True})
+    fn = await get_tool(mcp, "get_database_status")
+    await fn(database_id=42)
+    request = httpx_mock.get_request()
+    assert (request.method, request.url.path) == ("GET", "/api/databases/42/status")
+
+
 # ── create_database ──────────────────────────────────────────────────────────
 
-async def test_create_database_with_service_user(
+async def test_create_database_matches_the_console(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """create_database with service_user_id (keypair auth)."""
-    httpx_mock.add_response(status_code=201, json={
-        "data": {
-            "id": 99,
-            "friendlyDatabaseName": "test_db",
-            "databaseType": "snowflake_external_functions",
-        },
-        "success": True,
-    })
+    """Snowflake through a service user, with the console's optional fields."""
+    httpx_mock.add_response(status_code=201, json={"data": {"id": 99}, "success": True})
     fn = await get_tool(mcp, "create_database")
-    result = await fn(
-        friendly_database_name="test_db",
-        database_type="snowflake_external_functions",
-        database_name="TEST_DB",
-        service_user_id="abc123",
-    )
-    assert result["success"] is True
-    assert result["error"] is None
-    assert "data" in result
+    await fn(friendly_database_name="Prod", database_name="PROD_DB",
+             service_user_id="su-1", max_number_of_connections=10,
+             warehouse_name="WH", snowflake_role="ALTR_ROLE")
+    assert _bodies(httpx_mock) == [("POST", "/api/databases", {
+        "friendlyDatabaseName": "Prod", "databaseName": "PROD_DB",
+        "databaseType": "snowflake_external_functions",
+        "serviceUserID": "su-1", "maxNumberOfConnections": 10,
+        "warehouseName": "WH", "snowflakeRole": "ALTR_ROLE"})]
 
 
-async def test_create_database_with_password(
+async def test_create_database_sends_only_what_is_given(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """create_database with password auth fallback."""
-    httpx_mock.add_response(status_code=201, json={
-        "data": {
-            "id": 99,
-            "friendlyDatabaseName": "test_db",
-            "maxNumberOfConnections": 5,
-            "maxNumberOfBatches": 15,
-            "databasePort": 3305,
-            "databaseUsername": "ROOT",
-        },
-    })
+    httpx_mock.add_response(status_code=201, json={"data": {"id": 99}, "success": True})
     fn = await get_tool(mcp, "create_database")
-    result = await fn(
-        friendly_database_name="test_db",
-        database_type="snowflake_external_functions",
-        database_name="TEST_DB",
-        database_username="SVC_USER",
-        database_password="secret",
-        hostname="abc123.snowflakecomputing.com",
-    )
-    assert result["success"] is True
-    assert result["error"] is None
-    assert "data" in result
+    await fn(friendly_database_name="Prod", database_name="PROD_DB",
+             service_user_id="su-1")
+    assert _bodies(httpx_mock)[0][2] == {
+        "friendlyDatabaseName": "Prod", "databaseName": "PROD_DB",
+        "databaseType": "snowflake_external_functions", "serviceUserID": "su-1"}
+
+
+async def test_create_database_takes_no_password_auth(mcp):
+    """The console connects Snowflake through a service user only."""
+    tool = await mcp.get_tool("create_database")
+    params = set(tool.parameters["properties"])
+    assert not params & {"database_type", "database_username",
+                         "database_password", "hostname", "database_port"}
+    assert "service_user_id" in tool.parameters["required"]
+
+
+# ── create_databricks_database ───────────────────────────────────────────────
+
+async def test_create_databricks_database_matches_the_console(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """Service principal and OAuth secret; no cluster means serverless."""
+    httpx_mock.add_response(status_code=201, json={"data": {"id": 55}, "success": True})
+    fn = await get_tool(mcp, "create_databricks_database")
+    await fn(friendly_database_name="DBX", hostname=HOST,
+             databricks_service_principal_id=SP, oauth_secret="s3cret")
+    assert _bodies(httpx_mock) == [("POST", "/api/databases", {
+        "friendlyDatabaseName": "DBX", "databaseType": "databricks",
+        "hostname": HOST, "databricksServicePrincipalId": SP,
+        "databasePassword": "s3cret"})]
+
+
+async def test_create_databricks_database_with_a_cluster(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(status_code=201, json={"data": {"id": 55}, "success": True})
+    fn = await get_tool(mcp, "create_databricks_database")
+    await fn(friendly_database_name="DBX", hostname=HOST,
+             databricks_service_principal_id=SP, oauth_secret="s3cret",
+             databricks_cluster_id=" 0123-456789-abc ")
+    assert _bodies(httpx_mock)[0][2]["databricksClusterId"] == "0123-456789-abc"
 
 
 # ── update_database ──────────────────────────────────────────────────────────
 
-async def test_update_database_happy_path(
+async def test_update_database_rename_sends_only_the_name(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """update_database returns {success, data, error} on 200."""
-    httpx_mock.add_response(json={
-        "data": {
-            "id": 42,
-            "friendlyDatabaseName": "updated_name",
-        },
-        "success": True,
-    })
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
     fn = await get_tool(mcp, "update_database")
-    result = await fn(database_id=42, friendly_database_name="updated_name")
-    assert result["success"] is True
-    assert result["error"] is None
+    await fn(database_id=42, friendly_database_name="New")
+    assert _bodies(httpx_mock)[1] == (
+        "PATCH", "/api/databases/42", {"friendlyDatabaseName": "New"})
 
 
-async def test_update_database_all_fields(
+async def test_update_database_role_change_resends_the_credentials(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """update_database forwards every supported field with camelCase keys."""
-    httpx_mock.add_response(json={"data": {}, "success": True})
+    """The API needs the service user with a credential change; the warehouse goes too."""
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
     fn = await get_tool(mcp, "update_database")
-    result = await fn(
-        database_id=42,
-        friendly_database_name="renamed",
-        max_number_of_connections=10,
-        max_number_of_batches=5,
-        service_user_id="svc-1",
-        connection_string="jdbc://...",
-        database_password="pw",
-        database_username="user",
-        snowflake_role="ANALYST",
-        warehouse_name="WH",
-        should_classify=True,
-        data_usage_history=False,
-        classification_type="GDLP",
-        reinvoke=True,
-    )
-    assert result["success"] is True
-    body = json.loads(httpx_mock.get_request().content)
-    # Verify camelCase translation of every snake_case field
-    assert body["friendlyDatabaseName"] == "renamed"
-    assert body["maxNumberOfConnections"] == 10
-    assert body["maxNumberOfBatches"] == 5
-    assert body["serviceUserID"] == "svc-1"
-    assert body["connectionString"] == "jdbc://..."
-    assert body["databasePassword"] == "pw"
-    assert body["databaseUsername"] == "user"
-    assert body["snowflakeRole"] == "ANALYST"
-    assert body["warehouseName"] == "WH"
-    assert body["shouldClassify"] is True
-    assert body["dataUsageHistory"] is False
-    assert body["classificationType"] == "GDLP"
-    assert body["reinvoke"] is True
+    await fn(database_id=42, snowflake_role="NEW_ROLE")
+    assert _bodies(httpx_mock)[1][2] == {
+        "snowflakeRole": "NEW_ROLE", "serviceUserID": "su-1", "warehouseName": "WH"}
 
 
-async def test_create_databricks_database_with_service_user(
+async def test_update_database_fpe_location_goes_as_a_pair(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """Databricks create with service_user_id skips password path."""
-    httpx_mock.add_response(status_code=201, json={"data": {"id": 56}})
-    fn = await get_tool(mcp, "create_databricks_database")
-    result = await fn(
-        friendly_database_name="dbx",
-        database_name="main",
-        hostname="https://h",
-        service_user_id="svc-9",
-    )
-    assert result["success"] is True
-    body = json.loads(httpx_mock.get_request().content)
-    assert body["serviceUserID"] == "svc-9"
-    assert "databaseUsername" not in body
-    assert "databasePassword" not in body
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=42, fpe_runtime_database="", fpe_runtime_schema="")
+    assert _bodies(httpx_mock)[1][2] == {
+        "fpeRuntimeDatabase": None, "fpeRuntimeSchema": None}
 
 
-async def test_create_database_minimal_no_auth(
+async def test_update_database_refuses_half_an_fpe_location(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """create_database with no auth fields sends only the core triple."""
-    httpx_mock.add_response(status_code=201, json={"data": {"id": 99}})
-    fn = await get_tool(mcp, "create_database")
-    result = await fn(
-        friendly_database_name="bare",
-        database_type="oracle",
-        database_name="ORCL",
-    )
-    assert result["success"] is True
-    body = json.loads(httpx_mock.get_request().content)
-    assert body == {
-        "friendlyDatabaseName": "bare",
-        "databaseType": "oracle",
-        "databaseName": "ORCL",
-    }
+    _stored(httpx_mock, SF_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="together"):
+        await fn(database_id=42, fpe_runtime_database="DB")
+
+
+async def test_update_database_refuses_the_other_platforms_settings(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="warehouse_name can't be set on a Databricks"):
+        await fn(database_id=7, warehouse_name="WH")
+
+
+async def test_update_database_new_service_principal_needs_its_secret(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="needs its oauth_secret"):
+        await fn(database_id=7, databricks_service_principal_id=SP)
+
+
+async def test_update_database_databricks_secret_rechecks_the_connection(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """As in the console, a new secret or cluster is followed by a status check."""
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", url=f"{BASE}/api/databases/7",
+                            json={"data": {}, "success": True})
+    httpx_mock.add_response(method="PATCH", url=f"{BASE}/api/databases/7/status",
+                            json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    result = await fn(database_id=7, oauth_secret="new", databricks_cluster_id="")
+    calls = _bodies(httpx_mock)
+    assert calls[1] == ("PATCH", "/api/databases/7", {
+        "databasePassword": "new", "databricksClusterId": None,
+        "databricksServicePrincipalId": SP})
+    assert calls[2][:2] == ("PATCH", "/api/databases/7/status")
+    assert result["status_sync"]["success"] is True
+
+
+async def test_update_database_new_service_principal_with_its_secret(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    other = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=7, databricks_service_principal_id=other,
+             oauth_secret="new")
+    assert _bodies(httpx_mock)[1][2] == {
+        "databricksServicePrincipalId": other, "databasePassword": "new"}
+
+
+async def test_update_database_secret_without_a_stored_principal_is_refused(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, {"id": 7, "databaseType": "databricks"})
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="no stored service principal"):
+        await fn(database_id=7, oauth_secret="new")
+
+
+async def test_update_database_failed_change_skips_the_connection_check(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", status_code=400, json={
+        "success": False, "message": "bad"})
+    fn = await get_tool(mcp, "update_database")
+    result = await fn(database_id=7, oauth_secret="new")
+    assert [r.method for r in httpx_mock.get_requests()] == ["GET", "PATCH"]
+    assert "status_sync" not in result
+
+
+async def test_update_database_service_user_change_keeps_warehouse_and_role(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=42, service_user_id="su-2")
+    assert _bodies(httpx_mock)[1][2] == {
+        "serviceUserID": "su-2", "warehouseName": "WH",
+        "snowflakeRole": "ALTR_ROLE"}
+
+
+async def test_update_database_refuses_databricks_settings_on_snowflake(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="oauth_secret can't be set on a Snowflake"):
+        await fn(database_id=42, oauth_secret="x")
+
+
+async def test_update_database_refuses_other_database_types(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, {"id": 3, "databaseType": "mysql"})
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="type mysql"):
+        await fn(database_id=3, friendly_database_name="x")
+    assert [r.method for r in httpx_mock.get_requests()] == ["GET"]
+
+
+async def test_update_database_reinvoke(httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=42, reinvoke=True)
+    assert _bodies(httpx_mock)[1][2] == {"reinvoke": True}
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"reinvoke": True, "friendly_database_name": "x"}, "no other setting"),
+    ({}, "at least one setting"),
+    ({"max_number_of_connections": 0}, "at least 1"),
+])
+async def test_update_database_refuses_bad_requests_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp, kwargs, message):
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match=message):
+        await fn(database_id=42, **kwargs)
+    assert not httpx_mock.get_requests()
+
+
+async def test_update_database_reinvoke_is_snowflake_only(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="Snowflake data sources only"):
+        await fn(database_id=7, reinvoke=True)
+
+
+async def test_update_database_reports_a_failed_read(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(status_code=404, json={
+        "success": False, "message": "Database could not be found."})
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="Could not read data source 42"):
+        await fn(database_id=42, friendly_database_name="x")
 
 
 async def test_disconnect_database_with_ignore_errors(
@@ -301,34 +432,6 @@ async def test_disconnect_database_happy_path(
     result = await fn(database_id=42)
     assert result["success"] is True
     assert result["error"] is None
-
-
-# ── create_databricks_database ───────────────────────────────────────────────
-
-async def test_create_databricks_database_happy_path(
-        httpx_mock: HTTPXMock, test_env, mcp):
-    """create_databricks_database returns {success, data, error} on creation."""
-    httpx_mock.add_response(status_code=201, json={
-        "data": {
-            "id": 55,
-            "friendlyDatabaseName": "My Databricks",
-            "databaseType": "databricks",
-            "databaseName": "main",
-            "hostname": "https://adb-1234567890.azuredatabricks.net",
-        },
-        "success": True,
-    })
-    fn = await get_tool(mcp, "create_databricks_database")
-    result = await fn(
-        friendly_database_name="My Databricks",
-        database_name="main",
-        hostname="https://adb-1234567890.azuredatabricks.net",
-        database_username="token",
-        database_password="dapi1234567890abcdef",
-    )
-    assert result["success"] is True
-    assert result["error"] is None
-    assert "data" in result
 
 
 # ── invalid JSON / 5xx retry ─────────────────────────────────────────────────
