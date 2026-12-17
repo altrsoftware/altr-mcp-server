@@ -239,7 +239,7 @@ async def test_update_database_rename_sends_only_the_name(
 
 async def test_update_database_role_change_resends_the_credentials(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """The API reconnects with what it is sent, so the stored warehouse goes too."""
+    """The API needs the service user with a credential change; the warehouse goes too."""
     _stored(httpx_mock, SF_STORED)
     httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
     fn = await get_tool(mcp, "update_database")

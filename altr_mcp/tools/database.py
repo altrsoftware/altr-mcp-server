@@ -56,8 +56,8 @@ async def _read_database(database_id: int) -> dict:
 def _snowflake_patch(changes: dict, stored: dict) -> dict:
     """The console's Snowflake edit: a credential change resends all three.
 
-    The API reconnects with the service user, warehouse and role it is sent,
-    so a lone role or warehouse change would drop the stored warehouse.
+    The API refuses a credential change on a service-user data source
+    without the service user, and doesn't fall back to the stored warehouse.
     """
     wrong = [k for k in _DATABRICKS_ONLY if k in changes]
     if wrong:

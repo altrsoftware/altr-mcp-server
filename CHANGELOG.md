@@ -58,8 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anywhere in the name, ignoring case.
 - `create_databricks_database` failed on every call: it never sent the
   service principal the API requires.
-- Changing only the role or warehouse of a Snowflake data source could
-  reconnect it without its stored warehouse.
+- Changing only the role or warehouse of a Snowflake data source failed:
+  the API needs the service user with any credential change. The tool now
+  sends the stored service user, warehouse and role with it.
 
 ## [0.12.0]
 
