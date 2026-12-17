@@ -199,6 +199,16 @@ async def test_postgres_scoped_matches_the_console(
                      "table": "orders"}]))
 
 
+async def test_db2_table_scope_has_three_levels(
+        httpx_mock: HTTPXMock, test_env, mcp, lookups):
+    _repo(httpx_mock, "Db2")
+    fn = await get_tool(mcp, "create_oltp_job")
+    await fn(**OLTP, database="SAMPLE", schema="DB2INST1", table="EMPLOYEE")
+    assert _sent(httpx_mock)[1] == _oltp(scope={
+        "level": "TABLE", "database": "SAMPLE", "schema": "DB2INST1",
+        "table": "EMPLOYEE"})
+
+
 async def test_mysql_table_scope_repeats_the_database_as_schema(
         httpx_mock: HTTPXMock, test_env, mcp, lookups):
     _repo(httpx_mock, "MySQL")

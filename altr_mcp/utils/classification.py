@@ -248,6 +248,12 @@ async def get_job_summary(job_id: str, auth) -> dict:
     return await api.request("GET", url, auth, {})
 
 
+async def get_job_coverage(job_id: str, auth) -> dict:
+    encoded_id = urllib.parse.quote(job_id, safe='')
+    url = f"{get_settings().classification_base_url}/v1/jobs/{encoded_id}/coverage"
+    return await api.request("GET", url, auth, {})
+
+
 async def update_job_status(params: dict, auth, job_id: str) -> dict:
     url = f"{get_settings().classification_base_url}/v1/jobs/{job_id}"
     data = {"status": params.get("status")}
@@ -372,10 +378,10 @@ async def get_job_decisions(job_id: str, params: dict, auth) -> dict:
     return await api.request("GET", url, auth, params)
 
 
-async def delete_job_decisions(job_id: str, params: dict, auth) -> dict:
+async def delete_job_decisions(job_id: str, data: dict, auth) -> dict:
     encoded_id = urllib.parse.quote(job_id, safe='')
     url = f"{get_settings().classification_base_url}/v1/jobs/{encoded_id}/decisions"
-    return await api.request("DELETE", url, auth, params)
+    return await api.request("DELETE", url, auth, {}, data)
 
 
 async def create_bulk_job_decision(job_id: str, data: dict, auth) -> dict:

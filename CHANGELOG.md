@@ -8,11 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `get_job_coverage` shows which tables a classification job classified,
+  skipped or failed, and why, as the console's Not Classified section does.
+- `get_collections` takes `name`, to find collections whose names contain
+  it.
+- `create_oltp_job` classifies Db2 repositories, with database, schema and
+  table levels.
 - `get_database` returns one data source's connection settings, and
   `get_database_status` its connection state and missing permissions, as
   the console's data source drawer and status column show them.
 
 ### Changed
+- **Breaking:** `revoke_job_decisions` requires `database`, as the API
+  does, and revokes the decision recorded at exactly the given scope.
+  Migration: pass the database of the decision to revoke.
+- **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
+  `contiguous_id`. The API ignores them and returns the whole collection.
+  Migration: drop them.
 - **Breaking:** `create_database` connects Snowflake through a service
   user, as the console does: `service_user_id` is required, and it takes
   `max_number_of_connections`, `warehouse_name` and `snowflake_role`.
@@ -39,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for Databricks.
 
 ### Fixed
+- `revoke_job_decisions` failed on every call: it sent its scope as query
+  parameters, and the API reads it only from the request body.
+- `get_classifiers`, `get_collection_classifiers` and
+  `list_classifier_tags` describe `prefix` as the API applies it: a match
+  anywhere in the name, ignoring case.
 - `create_databricks_database` failed on every call: it never sent the
   service principal the API requires.
 - Changing only the role or warehouse of a Snowflake data source could
