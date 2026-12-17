@@ -76,13 +76,21 @@ def _snowflake_patch(changes: dict, stored: dict) -> dict:
     return data
 
 
-def _databricks_patch(changes: dict) -> dict:
+def _databricks_patch(changes: dict, stored: dict) -> dict:
     wrong = [k for k in _SNOWFLAKE_ONLY if k in changes]
     if wrong:
         _refuse(wrong, "Databricks")
     if "databricksServicePrincipalId" in changes and "databasePassword" not in changes:
         raise ValueError("A new service principal needs its oauth_secret.")
     data = dict(changes)
+    # The API takes a secret only with the service principal, as the console sends it.
+    if "databasePassword" in data and "databricksServicePrincipalId" not in data:
+        principal = stored.get("databricksServicePrincipalId")
+        if not principal:
+            raise ValueError(
+                "The data source has no stored service principal; pass "
+                "databricks_service_principal_id with oauth_secret.")
+        data["databricksServicePrincipalId"] = principal
     if "databricksClusterId" in data:
         data["databricksClusterId"] = data["databricksClusterId"].strip() or None
     return data
@@ -129,8 +137,8 @@ def register(mcp: FastMCP) -> None:
     async def get_service_users() -> dict:
         """List Snowflake service users available for database connections.
 
-        Returns service user IDs needed for `create_database` when using
-        keypair authentication (the recommended approach for Snowflake).
+        Returns the service user IDs `create_database` needs; Snowflake
+        connects only through a service user.
         """
         settings = get_settings()
         response = await database._get_service_users(settings.auth)
@@ -162,8 +170,9 @@ def register(mcp: FastMCP) -> None:
         does.
 
         Returns isConnected, inProgress (ALTR is still connecting or
-        applying a change), lastConnectedTime, and missingPermissions with a
-        description of each grant ALTR lacks. Call it after connecting or
+        applying a change), lastConnectedTime, missingPermissions (true when
+        ALTR lacks a grant) and missingPermissionsDescription, which
+        describes each missing grant. Call it after connecting or
         updating a data source, and after `trigger_database_status_sync`.
 
         Args:
@@ -348,7 +357,7 @@ def register(mcp: FastMCP) -> None:
         elif db_type == SNOWFLAKE:
             data = _snowflake_patch(changes, stored)
         elif db_type == DATABRICKS:
-            data = _databricks_patch(changes)
+            data = _databricks_patch(changes, stored)
         else:
             raise ValueError(
                 f"Data source {database_id} is of type {db_type}, which this tool doesn't update.")

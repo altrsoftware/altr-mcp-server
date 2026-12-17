@@ -294,9 +294,70 @@ async def test_update_database_databricks_secret_rechecks_the_connection(
     result = await fn(database_id=7, oauth_secret="new", databricks_cluster_id="")
     calls = _bodies(httpx_mock)
     assert calls[1] == ("PATCH", "/api/databases/7", {
-        "databasePassword": "new", "databricksClusterId": None})
+        "databasePassword": "new", "databricksClusterId": None,
+        "databricksServicePrincipalId": SP})
     assert calls[2][:2] == ("PATCH", "/api/databases/7/status")
     assert result["status_sync"]["success"] is True
+
+
+async def test_update_database_new_service_principal_with_its_secret(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    other = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=7, databricks_service_principal_id=other,
+             oauth_secret="new")
+    assert _bodies(httpx_mock)[1][2] == {
+        "databricksServicePrincipalId": other, "databasePassword": "new"}
+
+
+async def test_update_database_secret_without_a_stored_principal_is_refused(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, {"id": 7, "databaseType": "databricks"})
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="no stored service principal"):
+        await fn(database_id=7, oauth_secret="new")
+
+
+async def test_update_database_failed_change_skips_the_connection_check(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", status_code=400, json={
+        "success": False, "message": "bad"})
+    fn = await get_tool(mcp, "update_database")
+    result = await fn(database_id=7, oauth_secret="new")
+    assert [r.method for r in httpx_mock.get_requests()] == ["GET", "PATCH"]
+    assert "status_sync" not in result
+
+
+async def test_update_database_service_user_change_keeps_warehouse_and_role(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    httpx_mock.add_response(method="PATCH", json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    await fn(database_id=42, service_user_id="su-2")
+    assert _bodies(httpx_mock)[1][2] == {
+        "serviceUserID": "su-2", "warehouseName": "WH",
+        "snowflakeRole": "ALTR_ROLE"}
+
+
+async def test_update_database_refuses_databricks_settings_on_snowflake(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, SF_STORED)
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="oauth_secret can't be set on a Snowflake"):
+        await fn(database_id=42, oauth_secret="x")
+
+
+async def test_update_database_refuses_other_database_types(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, {"id": 3, "databaseType": "mysql"})
+    fn = await get_tool(mcp, "update_database")
+    with pytest.raises(Exception, match="type mysql"):
+        await fn(database_id=3, friendly_database_name="x")
+    assert [r.method for r in httpx_mock.get_requests()] == ["GET"]
 
 
 async def test_update_database_reinvoke(httpx_mock: HTTPXMock, test_env, mcp):

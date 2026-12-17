@@ -57,7 +57,7 @@ Get one data source's connection settings, as the console's edit drawer shows th
 
 ### get_database_status
 
-Check a data source's connection, as the console's status column does. Returns `isConnected`, `inProgress` (ALTR is still connecting or applying a change), `lastConnectedTime`, and `missingPermissions` with a description of each grant ALTR lacks. Call it after connecting or updating a data source, and after `trigger_database_status_sync`.
+Check a data source's connection, as the console's status column does. Returns `isConnected`, `inProgress` (ALTR is still connecting or applying a change), `lastConnectedTime`, `missingPermissions` (true when ALTR lacks a grant) and `missingPermissionsDescription`, which describes each missing grant. Call it after connecting or updating a data source, and after `trigger_database_status_sync`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -99,7 +99,7 @@ Connect a Databricks workspace to ALTR through a service principal, as the conso
 Change a data source's settings, as the console's edit drawer does. Only the settings you pass change; read the current ones with `get_database`.
 
 - **Snowflake:** `friendly_database_name`, `max_number_of_connections`, `service_user_id`, `warehouse_name`, `snowflake_role` and the FPE runtime location. Changing the service user, warehouse or role makes ALTR reconnect; the others are kept from the stored values, and a new service user must have the same hostname. The FPE runtime location takes `fpe_runtime_database` and `fpe_runtime_schema` together; pass `""` for both to clear it. It can't change while FPE columns or tags use it.
-- **Databricks:** `friendly_database_name`, `databricks_service_principal_id`, `oauth_secret` and `databricks_cluster_id`. A new service principal needs its `oauth_secret`. After a new secret or cluster, ALTR checks the connection again, as the console does; that check's response is returned as `status_sync`.
+- **Databricks:** `friendly_database_name`, `databricks_service_principal_id`, `oauth_secret` and `databricks_cluster_id`. A new service principal needs its `oauth_secret`; a new secret alone keeps the stored service principal. After a new secret or cluster, ALTR checks the connection again, as the console does; that check's response is returned as `status_sync`.
 
 `reinvoke=true` retries a Snowflake data source whose connection failed, as the console's Retry Connection button does; pass nothing else with it. Credential and cluster changes are refused while ALTR is still connecting (`inProgress`).
 
