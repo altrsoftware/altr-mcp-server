@@ -92,8 +92,8 @@ def register(mcp: FastMCP) -> None:
         and phone numbers. Includes both ALTR-managed and custom classifiers.
 
         Args:
-            prefix: Only classifiers whose names start with this, e.g.
-                "email" matches email_address and email_domain.
+            prefix: Only classifiers whose names contain this, ignoring
+                case, e.g. "email" matches email_address and work_email.
             order_by: "name" or "collection_count" (how many collections use
                 each classifier).
             sort_order: "asc" or "desc".
@@ -261,7 +261,10 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
-    async def get_collections(sort_order: str | None = None) -> dict:
+    async def get_collections(
+            name: str | None = None,
+            sort_order: str | None = None
+            ) -> dict:
         """List classifier collections (groups of classifiers
         used for classification jobs).
 
@@ -271,10 +274,12 @@ def register(mcp: FastMCP) -> None:
         (e.g., "ALTR Managed") before creating new ones.
 
         Args:
+            name: Only collections whose names contain this, ignoring case.
             sort_order: "asc" or "desc" by collection name.
         """
         settings = get_settings()
-        params = {"sort_order": sort_order} if sort_order else {}
+        params = {"name": name, "sort_order": sort_order}
+        params = {k: v for k, v in params.items() if v}
         collections = await classification.get_collections(
             params, settings.auth)
         return {"success": True, "data": collections, "error": None}
@@ -377,7 +382,8 @@ def register(mcp: FastMCP) -> None:
             collection_name: Collection name to inspect.
             limit: Max items to return.
             contiguous_id: Pagination token.
-            prefix: Only classifiers whose names start with this.
+            prefix: Only classifiers whose names contain this, ignoring
+                case.
             sort_order: "asc" or "desc" by classifier name.
         """
         settings = get_settings()
@@ -503,7 +509,8 @@ def register(mcp: FastMCP) -> None:
 
         Args:
             key: Only tags with this exact key (the part before ':').
-            prefix: Only tags whose full key:value string starts with this.
+            prefix: Only tags whose full key:value string contains this,
+                ignoring case.
             limit: Max tags per page (default 100, max 500).
             contiguous_id: Pagination token from a prior call.
         """
@@ -564,18 +571,15 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
     async def list_altr_managed_classifiers(
-            limit: int | None = None,
-            contiguous_id: str | None = None,
             collection: str | None = None
             ) -> dict:
         """List available ALTR-managed (prebuilt) classifiers.
 
         Shows the canonical set maintained by ALTR, not what's currently
         in your org. Call `import_altr_managed_classifiers` to sync them.
+        Returns every classifier in the collection in one response.
 
         Args:
-            limit: Max items to return.
-            contiguous_id: Pagination token.
             collection: Managed collection slug: "regex" (the default),
                 "gdlp", "aws-comprehend", "snowflake-native" or "stoplight".
         """
@@ -584,13 +588,8 @@ def register(mcp: FastMCP) -> None:
                 'list_altr_managed_classifiers takes one collection slug; '
                 '"all" works only for import and timestamps.')
         settings = get_settings()
-        params = {}
-        if limit is not None:
-            params["limit"] = limit
-        if contiguous_id is not None:
-            params["contiguous_id"] = contiguous_id
         response = await classification.list_altr_managed_classifiers(
-            params, settings.auth, collection)
+            {}, settings.auth, collection)
         return {"success": True, "data": response, "error": None}
 
     # ── Jobs ─────────────────────────────────────────────────────────────────
@@ -744,13 +743,36 @@ def register(mcp: FastMCP) -> None:
         Returns classification counts grouped by classifier — faster than
         `get_classification_report` because it doesn't require a presigned
         S3 round-trip. Use this to get a quick count of detected columns
-        before drilling into `get_job_findings`.
+        before drilling into `get_job_findings`. To see which tables were
+        skipped or failed, use `get_job_coverage`.
 
         Args:
             job_id: Job identifier of a COMPLETED job.
         """
         settings = get_settings()
         response = await classification.get_job_summary(job_id, settings.auth)
+        return {"success": True, "data": response, "error": None}
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    @log_tool
+    async def get_job_coverage(job_id: str) -> dict:
+        """Show how much of its scope a classification job covered.
+
+        Returns how many of the tables the job listed were classified,
+        skipped and failed (tables_total, tables_classified, tables_skipped,
+        tables_failed), the reasons, and per-schema and per-table lists with
+        each one's status and reason code (for example a missing privilege).
+        The lists are capped; schemas_truncated or tables_truncated is true
+        when more were left out. Works once the job awaits review, has
+        completed or has failed, as the console's Not Classified section
+        does. Fails with HTTP 404 while the job is still running, or when
+        the job reported no coverage.
+
+        Args:
+            job_id: Job identifier from a create-job tool or `get_jobs`.
+        """
+        settings = get_settings()
+        response = await classification.get_job_coverage(job_id, settings.auth)
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -963,7 +985,7 @@ def register(mcp: FastMCP) -> None:
             requires_review: bool = True
             ) -> dict:
         """Run a classification scan on a database repository (Oracle, MSSQL,
-        PostgreSQL, MySQL, MongoDB, Cassandra) through a classifier agent, as
+        PostgreSQL, Db2, MySQL, MongoDB, Cassandra) through a classifier agent, as
         the console does. The scan runs on the agent, in your network, except
         that Google DLP and Amazon Comprehend conditions send sampled values to
         those services under the agent's own Google Cloud and AWS credentials;
@@ -985,7 +1007,7 @@ def register(mcp: FastMCP) -> None:
             schema: Scan only this schema (requires database). MySQL, MongoDB
                 and Cassandra have no schema level.
             table: Scan only this table or collection (requires database,
-                and schema on Oracle, MSSQL and PostgreSQL).
+                and schema on Oracle, MSSQL, PostgreSQL and Db2).
             exclude: Objects to skip, relative to the scope: "schema" or
                 "schema.table" under a database (a table name on MySQL,
                 MongoDB and Cassandra). Check `get_job_exclusions` afterwards:
@@ -1572,40 +1594,35 @@ def register(mcp: FastMCP) -> None:
     @log_tool
     async def revoke_job_decisions(
             job_id: str,
-            database: str | None = None,
+            database: str,
             schema: str | None = None,
             table: str | None = None,
             column: str | None = None,
             classifier_name: str | None = None
             ) -> dict:
-        """Revoke (remove) previously recorded review decisions for a job.
+        """Revoke (remove) a review decision recorded on a job.
 
-        Scope works the same as `record_job_decision` — revoke at any
-        granularity from the whole job down to a single classifier on a column.
-        After revoking, those findings return to "pending" status.
+        Removes the decision recorded at exactly this scope, the same scope
+        given to `record_job_decision`. The findings it covered return to
+        "pending" unless a narrower decision still covers them. Fails with
+        HTTP 404 when no decision was recorded at this exact scope; list them
+        with `get_job_decisions`. To undo a bulk decision, use
+        `revoke_bulk_job_decision`.
 
         Args:
-            job_id: Job identifier.
-            database: Scope to this database.
-            schema: Scope to this schema.
-            table: Scope to this table.
-            column: Scope to this column.
-            classifier_name: Scope to this classifier.
+            job_id: Identifier of a job whose report is not yet confirmed.
+            database: Database of the decision.
+            schema: Schema of the decision (requires database).
+            table: Table of the decision (requires schema).
+            column: Column of the decision (requires table).
+            classifier_name: Classifier of the decision.
         """
         settings = get_settings()
-        params: dict = {}
-        if database is not None:
-            params["database"] = database
-        if schema is not None:
-            params["schema"] = schema
-        if table is not None:
-            params["table"] = table
-        if column is not None:
-            params["column"] = column
-        if classifier_name is not None:
-            params["classifier_name"] = classifier_name
+        scope = {"database": database, "schema": schema, "table": table,
+                 "column": column, "classifier_name": classifier_name}
+        data = {k: v for k, v in scope.items() if v is not None}
         response = await classification.delete_job_decisions(
-            job_id, params, settings.auth)
+            job_id, data, settings.auth)
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool()
