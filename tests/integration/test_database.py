@@ -326,6 +326,7 @@ async def test_update_database_refused_status_sync_keeps_the_update(
     fn = await get_tool(mcp, "update_database")
     result = await fn(database_id=7, oauth_secret="new")
     assert result["success"] is True
+    assert result["error"] is None
     assert result["status_sync"]["success"] is False
     assert result["status_sync"]["status_code"] == 400
 
