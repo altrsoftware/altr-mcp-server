@@ -4,33 +4,33 @@ from mcp.types import ToolAnnotations
 from altr_mcp.settings import get_settings
 from altr_mcp.utils import critical_tokenization
 from altr_mcp.utils.logging import log_tool
+from altr_mcp.utils.results import failure
+from altr_mcp.utils.tokens import decoded_data, encode_values
 
 _MAX_VALUES = 1024
 
 
-def _encode_values(values: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-    """Translate user-supplied key names to field000..fieldNNN for the API.
+def _delete_result(response, key_map: dict[str, str]) -> dict:
+    """The delete outcome; raises naming the caller's keys that weren't deleted.
 
-    Returns:
-        encoded: API-ready dict with field000... keys.
-        key_map: Mapping from field000... back to original keys.
+    The API answers 200 with `{"unprocessed": [...], "success": bool}`, each
+    item `{"<field>": "<token>", "message", "statusCode"}`.
     """
-    keys = list(values.keys())
-    encoded = {
-        f"field{i:03d}": values[k] for i, k in enumerate(keys)
-    }
-    key_map = {
-        f"field{i:03d}": k for i, k in enumerate(keys)
-    }
-    return encoded, key_map
-
-
-def _decode_response(response: dict, key_map: dict[str, str]) -> dict:
-    """Translate API field000... keys back to original user-supplied keys."""
-    return {
-        key_map.get(field_key, field_key): val
-        for field_key, val in response.items()
-    }
+    if not isinstance(response, dict) or "unprocessed" not in response:
+        if failure(response) is not None:
+            raise ValueError(f"Critical delete failed: {failure(response)}")
+        raise ValueError("Critical delete returned an unexpected response.")
+    unprocessed = response.get("unprocessed") or []
+    if not unprocessed:
+        return {"success": True, "data": {"unprocessed": []}, "error": None}
+    reasons = []
+    for item in unprocessed:
+        field = next((k for k in item if k not in ("message", "statusCode")), None)
+        reasons.append(f"{key_map.get(field, field)} ({item.get('message')}, "
+                       f"HTTP {item.get('statusCode')})")
+    raise ValueError(
+        f"Critical delete failed for {len(unprocessed)} of {len(key_map)} "
+        f"tokens; the others were deleted: {'; '.join(reasons)}")
 
 
 def register(mcp: FastMCP) -> None:
@@ -56,18 +56,16 @@ def register(mcp: FastMCP) -> None:
                 to tokenize (e.g. {"ssn": "123-45-6789",
                 "email": "user@example.com"}).
             deterministic: If True, the same plaintext always produces
-                the same token. Default False (random token each time).
+                the same token, and a failed call is retried. Default False
+                (random token each time): a failed call is not retried, since
+                a repeat would mint a second set of tokens.
         """
         settings = get_settings()
-        encoded, key_map = _encode_values(values)
+        encoded, key_map = encode_values(values)
         response = await critical_tokenization.tokenize(
             settings.auth, encoded, deterministic)
-        if (isinstance(response, dict)
-                and response.get("success") is True
-                and "data" in response):
-            decoded = _decode_response(response["data"], key_map)
-            return {"success": True, "data": decoded, "error": None}
-        return {"success": True, "data": response, "error": None}
+        data = decoded_data(response, key_map, "Critical tokenize")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -86,15 +84,11 @@ def register(mcp: FastMCP) -> None:
                 "email": "token_xyz456..."}).
         """
         settings = get_settings()
-        encoded, key_map = _encode_values(tokens)
+        encoded, key_map = encode_values(tokens)
         response = await critical_tokenization.detokenize(
             settings.auth, encoded)
-        if (isinstance(response, dict)
-                and response.get("success") is True
-                and "data" in response):
-            decoded = _decode_response(response["data"], key_map)
-            return {"success": True, "data": decoded, "error": None}
-        return {"success": True, "data": response, "error": None}
+        data = decoded_data(response, key_map, "Critical detokenize")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -114,15 +108,11 @@ def register(mcp: FastMCP) -> None:
                 "name": "already-plaintext"}).
         """
         settings = get_settings()
-        encoded, key_map = _encode_values(values)
+        encoded, key_map = encode_values(values)
         response = await critical_tokenization.partial_detokenize(
             settings.auth, encoded)
-        if (isinstance(response, dict)
-                and response.get("success") is True
-                and "data" in response):
-            decoded = _decode_response(response["data"], key_map)
-            return {"success": True, "data": decoded, "error": None}
-        return {"success": True, "data": response, "error": None}
+        data = decoded_data(response, key_map, "Critical partial detokenize")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
     @log_tool
@@ -131,7 +121,9 @@ def register(mcp: FastMCP) -> None:
 
         Invalid tokens are silently ignored (no failure). If a deleted
         deterministic token is re-tokenized with the same plaintext, a new
-        token is generated.
+        token is generated. If some tokens can't be deleted, the call fails
+        and names their keys; the others were deleted, and calling again
+        with the named keys is safe.
 
         Maximum 1024 values per call.
 
@@ -141,12 +133,7 @@ def register(mcp: FastMCP) -> None:
                 "email": "token_xyz456..."}).
         """
         settings = get_settings()
-        encoded, key_map = _encode_values(tokens)
+        encoded, key_map = encode_values(tokens)
         response = await critical_tokenization.delete_tokens(
             settings.auth, encoded)
-        if (isinstance(response, dict)
-                and response.get("success") is True
-                and "data" in response):
-            decoded = _decode_response(response["data"], key_map)
-            return {"success": True, "data": decoded, "error": None}
-        return {"success": True, "data": response, "error": None}
+        return _delete_result(response, key_map)

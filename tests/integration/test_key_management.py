@@ -7,6 +7,7 @@ the {success, data, error} response shape.
 """
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pytest_httpx import HTTPXMock
 
 from altr_mcp.tools.key_management import register
@@ -98,16 +99,31 @@ async def test_create_tweak(
 
 async def test_deactivate_tweak(
         httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(json={"status": "deactivated"})
+    httpx_mock.add_response(json={"name": TWEAK_NAME, "sequence": TWEAK_SEQ})
+    httpx_mock.add_response(status_code=204)
     fn = await get_tool(mcp, "deactivate_tweak")
     result = await fn(name=TWEAK_NAME, sequence=TWEAK_SEQ)
     assert result["success"] is True
-    request = httpx_mock.get_request()
+    check, request = httpx_mock.get_requests()
+    assert check.method == "GET"
+    assert check.url.params["sequence"] == TWEAK_SEQ
     assert request.method == "PATCH"
-    url_str = str(request.url)
-    assert TWEAK_NAME in url_str
-    assert TWEAK_SEQ in url_str
-    assert "deactivate" in url_str
+    assert request.url.path.endswith(f"/tweaks/{TWEAK_NAME}/sequence/{TWEAK_SEQ}/deactivate")
+
+
+@pytest.mark.parametrize("check, expected", [
+    ({"status_code": 404}, "not found"),
+    ({"json": {"name": TWEAK_NAME, "deactivated_at": "2026-12-01T00:00:00Z"}},
+     "already deactivated"),
+])
+async def test_deactivate_tweak_refuses_what_the_api_would_answer_204(
+        httpx_mock: HTTPXMock, test_env, mcp, check, expected):
+    """The API answers 204 to a missing or deactivated version, so a typo looks like success."""
+    httpx_mock.add_response(**check)
+    fn = await get_tool(mcp, "deactivate_tweak")
+    with pytest.raises(ToolError, match=expected):
+        await fn(name=TWEAK_NAME, sequence=TWEAK_SEQ)
+    assert len(httpx_mock.get_requests()) == 1
 
 
 # ── list_keys ────────────────────────────────────────────────────────────────
@@ -177,17 +193,31 @@ async def test_create_key(
 
 async def test_deactivate_key(
         httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(json={"status": "deactivated"})
+    httpx_mock.add_response(json={"name": KEY_NAME, "sequence": KEY_SEQ})
+    httpx_mock.add_response(status_code=204)
     fn = await get_tool(mcp, "deactivate_key")
     result = await fn(namespace=KEY_NS, name=KEY_NAME, sequence=KEY_SEQ)
     assert result["success"] is True
-    request = httpx_mock.get_request()
+    check, request = httpx_mock.get_requests()
+    assert check.method == "GET"
+    assert check.url.params["sequence"] == KEY_SEQ
     assert request.method == "PATCH"
-    url_str = str(request.url)
-    assert KEY_NS in url_str
-    assert KEY_NAME in url_str
-    assert KEY_SEQ in url_str
-    assert "deactivate" in url_str
+    assert request.url.path.endswith(
+        f"/keys/{KEY_NS}/{KEY_NAME}/sequence/{KEY_SEQ}/deactivate")
+
+
+@pytest.mark.parametrize("check, expected", [
+    ({"status_code": 404}, "not found"),
+    ({"json": {"name": KEY_NAME, "deactivated_at": "2026-12-01T00:00:00Z"}},
+     "already deactivated"),
+])
+async def test_deactivate_key_refuses_what_the_api_would_answer_204(
+        httpx_mock: HTTPXMock, test_env, mcp, check, expected):
+    httpx_mock.add_response(**check)
+    fn = await get_tool(mcp, "deactivate_key")
+    with pytest.raises(ToolError, match=expected):
+        await fn(namespace=KEY_NS, name=KEY_NAME, sequence=KEY_SEQ)
+    assert len(httpx_mock.get_requests()) == 1
 
 
 # ── rotate_key ───────────────────────────────────────────────────────────────
@@ -209,10 +239,32 @@ async def test_rotate_key(
 
 # ── error path ───────────────────────────────────────────────────────────────
 
-async def test_key_management_error_path(
+async def test_key_management_error_raises_the_api_message(
         httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(status_code=404)
-    fn = await get_tool(mcp, "get_tweak")
-    result = await fn(name="nonexistent")
-    assert result["success"] is True
-    assert result["data"].get("success") is False
+    httpx_mock.add_response(status_code=409, json={
+        "statusCode": 409, "message": "Key already exists", "error": "Conflict"})
+    fn = await get_tool(mcp, "create_key")
+    with pytest.raises(ToolError, match="Creating key failed: HTTP 409: Key already exists"):
+        await fn(namespace=KEY_NS, name=KEY_NAME)
+
+
+async def test_rotate_key_cooldown_is_not_retried(
+        httpx_mock: HTTPXMock, retry_env, mcp):
+    """The cooldown lasts up to 30 minutes; retrying only hides its message."""
+    httpx_mock.add_response(status_code=429, json={
+        "statusCode": 429,
+        "message": "Too Many Requests: Please wait '19 minutes and 56 seconds' "
+                   "before rotating the key again."})
+    fn = await get_tool(mcp, "rotate_key")
+    with pytest.raises(ToolError, match="Please wait '19 minutes and 56 seconds'"):
+        await fn(namespace=KEY_NS, name=KEY_NAME, sequence=KEY_SEQ)
+    assert len(httpx_mock.get_requests()) == 1
+
+
+async def test_path_segments_are_encoded(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """A `/` or `?` in a name must not change the route."""
+    httpx_mock.add_response(json={"name": "a/b?c"})
+    fn = await get_tool(mcp, "get_key")
+    await fn(namespace=KEY_NS, name="a/b?c")
+    assert httpx_mock.get_request().url.raw_path.decode().endswith(f"/keys/{KEY_NS}/a%2Fb%3Fc")

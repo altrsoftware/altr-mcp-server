@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
   `contiguous_id`. The API ignores them and returns the whole collection.
   Migration: drop them.
+- **Breaking:** the 17 key management, vault tokenization and critical
+  tokenization tools raise the API's error instead of returning it inside
+  a `success: true` result, as the policy and tag tools do since 0.12.0.
+  Migration: handle the tool error where you checked `data.success`.
 
 ### Fixed
 - `revoke_job_decisions` failed on every call: it sent its scope as query
@@ -29,6 +33,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_classifiers`, `get_collection_classifiers` and
   `list_classifier_tags` describe `prefix` as the API applies it: a match
   anywhere in the name, ignoring case.
+- A failed tokenize, detokenize, delete, or key or tweak call looked like
+  it worked: the tools returned the API's error inside a successful result.
+- `critical_delete_tokens` reported success when some tokens weren't
+  deleted. It now fails and names their keys.
+- `deactivate_key` and `deactivate_tweak` reported success for a version
+  that doesn't exist or is already deactivated, since the API answers 204
+  to both. They now check the version first and refuse.
+- A random `vault_tokenize` or `critical_tokenize` was retried on a 429 or
+  5xx, which could mint a second set of tokens and orphan the first. It is
+  now sent once.
+- `rotate_key` retried a cooldown 429 and then reported "Retry exhausted",
+  losing the API's "Please wait ..." message. It now fails at once with
+  that message.
+- Key, tweak and namespace names are URL-encoded, so a `/`, `?`, `#` or
+  `%` in a name no longer sends the call to a different route.
 
 ## [0.12.0]
 

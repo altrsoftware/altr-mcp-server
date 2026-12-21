@@ -1,11 +1,11 @@
 """Unit tests for tokenization tool helpers.
 
-Tests _encode_values and _decode_response from both vault and critical
-tokenization tool modules (identical implementations).
+Tests encode_values and decode_response from altr_mcp.utils.tokens, which
+the vault and critical tokenization tools share.
 """
-from altr_mcp.tools.vault_tokenization import (
-    _decode_response,
-    _encode_values,
+from altr_mcp.utils.tokens import (
+    decode_response as _decode_response,
+    encode_values as _encode_values,
 )
 
 

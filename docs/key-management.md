@@ -67,7 +67,7 @@ Create a new named FPE tweak. The name must not have leading or trailing spaces.
 
 ### deactivate_tweak
 
-Deactivate a specific version of an FPE tweak. Deactivated tweaks cannot be used for new FPE operations. Use `get_tweak` to discover the `sequence` for a version.
+Deactivate a specific version of an FPE tweak. Deactivated tweaks cannot be used for new FPE operations, and deactivation can't be undone. Use `get_tweak` to discover the `sequence` for a version. The tool reads the version first and refuses one that doesn't exist or is already deactivated, because the API answers 204 to both.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -115,7 +115,7 @@ Create a new FPE encryption key. Both `name` and `namespace` must not have leadi
 
 ### deactivate_key
 
-Deactivate a specific version of an FPE key. Deactivated keys cannot be used for new encryption operations. Use `get_key` to discover the `sequence` for a version.
+Deactivate a specific version of an FPE key. Deactivated keys cannot be used for new encryption operations, and deactivation can't be undone. Use `get_key` to discover the `sequence` for a version. The tool reads the version first and refuses one that doesn't exist or is already deactivated, because the API answers 204 to both.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -127,7 +127,7 @@ Deactivate a specific version of an FPE key. Deactivated keys cannot be used for
 
 ### rotate_key
 
-Rotate the envelope key for a specific FPE key version. Envelope rotation re-wraps the data key under a new envelope key without changing the underlying encryption material. Use for key rotation compliance requirements.
+Rotate the envelope key for a specific FPE key version. Envelope rotation re-wraps the data key under a new envelope key without changing the underlying encryption material. Use for key rotation compliance requirements. A key can be rotated again only after a cooldown; a call inside it fails at once with the API's "Please wait ..." message rather than being retried.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
