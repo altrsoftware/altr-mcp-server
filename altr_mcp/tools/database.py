@@ -303,7 +303,8 @@ def register(mcp: FastMCP) -> None:
         service principal. After a new secret or cluster, ALTR checks
         the connection again, as the console does, and returns that
         check as status_sync. The update is saved even if status_sync
-        fails; a 400 there means a check was already running.
+        fails; a 400 there means a check was already running, so read
+        get_database_status later.
 
         reinvoke=true retries a Snowflake data source whose connection
         failed, as the console's Retry Connection button does; pass nothing

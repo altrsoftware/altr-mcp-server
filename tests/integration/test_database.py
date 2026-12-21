@@ -315,6 +315,21 @@ async def test_update_database_cluster_change_alone_rechecks(
     assert result["status_sync"]["success"] is True
 
 
+async def test_update_database_refused_status_sync_keeps_the_update(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", url=f"{BASE}/api/databases/7",
+                            json={"data": {}, "success": True})
+    httpx_mock.add_response(
+        method="PATCH", url=f"{BASE}/api/databases/7/status", status_code=400,
+        json={"success": False, "message": "A database status refresh is already in progress."})
+    fn = await get_tool(mcp, "update_database")
+    result = await fn(database_id=7, oauth_secret="new")
+    assert result["success"] is True
+    assert result["status_sync"]["success"] is False
+    assert result["status_sync"]["status_code"] == 400
+
+
 async def test_update_database_new_service_principal_with_its_secret(
         httpx_mock: HTTPXMock, test_env, mcp):
     _stored(httpx_mock, DBX_STORED)
