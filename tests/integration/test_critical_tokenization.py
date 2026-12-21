@@ -122,7 +122,8 @@ async def test_critical_delete_tokens_happy_path(
     httpx_mock.add_response(json={"unprocessed": [], "success": True})
     fn = await get_tool(mcp, "critical_delete_tokens")
     result = await fn(tokens={"ssn": "token_t1"})
-    assert result == {"success": True, "data": {"unprocessed": []}, "error": None}
+    assert result == {"success": True, "data": {"unprocessed": [], "success": True},
+                      "error": None}
 
 
 async def test_critical_delete_tokens_url_contains_delete(
@@ -215,3 +216,26 @@ async def test_critical_detokenize_retry_exhaustion_raises(
     fn = await get_tool(mcp, "critical_detokenize")
     with pytest.raises(ToolError, match="Retry exhausted"):
         await fn(tokens={"ssn": "token_t1"})
+
+
+async def test_critical_delete_all_failed_does_not_say_others_were_deleted(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json={"unprocessed": [{
+        "field000": "token_t1", "message": "Internal Server Error", "statusCode": "500"}],
+        "success": False})
+    fn = await get_tool(mcp, "critical_delete_tokens")
+    with pytest.raises(ToolError) as exc:
+        await fn(tokens={"ssn": "token_t1"})
+    assert "1 of 1 tokens: ssn" in str(exc.value)
+    assert "others were deleted" not in str(exc.value)
+
+
+async def test_critical_json_error_without_a_message_is_not_quoted(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """A JSON error body without a message may echo the request's values."""
+    httpx_mock.add_response(status_code=400, json={"data": {"field000": "123-45-6789"}})
+    fn = await get_tool(mcp, "critical_tokenize")
+    with pytest.raises(ToolError) as exc:
+        await fn(values={"ssn": "123-45-6789"})
+    assert "HTTP 400" in str(exc.value)
+    assert "123-45-6789" not in str(exc.value)

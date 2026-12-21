@@ -22,15 +22,16 @@ def _delete_result(response, key_map: dict[str, str]) -> dict:
         raise ValueError("Critical delete returned an unexpected response.")
     unprocessed = response.get("unprocessed") or []
     if not unprocessed:
-        return {"success": True, "data": {"unprocessed": []}, "error": None}
+        return {"success": True, "data": response, "error": None}
     reasons = []
     for item in unprocessed:
         field = next((k for k in item if k not in ("message", "statusCode")), None)
         reasons.append(f"{key_map.get(field, field)} ({item.get('message')}, "
                        f"HTTP {item.get('statusCode')})")
+    rest = "" if len(unprocessed) >= len(key_map) else "; the others were deleted"
     raise ValueError(
         f"Critical delete failed for {len(unprocessed)} of {len(key_map)} "
-        f"tokens; the others were deleted: {'; '.join(reasons)}")
+        f"tokens{rest}: {'; '.join(reasons)}")
 
 
 def register(mcp: FastMCP) -> None:

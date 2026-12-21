@@ -268,3 +268,13 @@ async def test_path_segments_are_encoded(
     fn = await get_tool(mcp, "get_key")
     await fn(namespace=KEY_NS, name="a/b?c")
     assert httpx_mock.get_request().url.raw_path.decode().endswith(f"/keys/{KEY_NS}/a%2Fb%3Fc")
+
+
+async def test_rotate_key_is_not_retried_after_a_5xx(
+        httpx_mock: HTTPXMock, retry_env, mcp):
+    """A repeat of a rotation that went through would run into the cooldown."""
+    httpx_mock.add_response(status_code=502)
+    fn = await get_tool(mcp, "rotate_key")
+    with pytest.raises(ToolError, match="HTTP 502"):
+        await fn(namespace=KEY_NS, name=KEY_NAME, sequence=KEY_SEQ)
+    assert len(httpx_mock.get_requests()) == 1

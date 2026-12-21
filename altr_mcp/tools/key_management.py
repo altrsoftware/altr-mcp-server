@@ -251,7 +251,8 @@ def register(mcp: FastMCP) -> None:
         without changing the underlying encryption material. Use this for
         key rotation compliance requirements. A key can be rotated again
         only after a cooldown; a call inside it fails with the API's
-        "Please wait ..." message.
+        "Please wait ..." message. A failed call is not retried; after a
+        5xx, check with `get_key` whether the rotation happened.
 
         Args:
             namespace: Namespace where the key resides.

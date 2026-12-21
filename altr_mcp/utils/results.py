@@ -16,10 +16,15 @@ def failure(response) -> str | None:
     body = (response.get("body") or "").strip()
     try:
         parsed = json.loads(body)
-        message = (parsed.get("data") or {}).get("message") or parsed.get("message")
-    except (ValueError, AttributeError):
-        message = None
+    except ValueError:
+        # Not JSON, such as a gateway's HTML page.
+        message = body[:200]
+    else:
+        # A JSON body without a message isn't quoted: it may echo request values.
+        try:
+            message = (parsed.get("data") or {}).get("message") or parsed.get("message")
+        except AttributeError:
+            message = None
     if isinstance(message, list):
         message = "; ".join(map(str, message))
-    message = message or body[:200]
     return f"HTTP {status}" + (f": {message}" if message else "")

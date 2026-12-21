@@ -45,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now sent once.
 - `rotate_key` retried a cooldown 429 and then reported "Retry exhausted",
   losing the API's "Please wait ..." message. It now fails at once with
-  that message.
+  that message, and isn't retried after a 5xx either, since a repeat of a
+  rotation that went through runs into the cooldown.
 - Key, tweak and namespace names are URL-encoded, so a `/`, `?`, `#` or
   `%` in a name no longer sends the call to a different route.
 

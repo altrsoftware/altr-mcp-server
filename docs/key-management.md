@@ -127,7 +127,7 @@ Deactivate a specific version of an FPE key. Deactivated keys cannot be used for
 
 ### rotate_key
 
-Rotate the envelope key for a specific FPE key version. Envelope rotation re-wraps the data key under a new envelope key without changing the underlying encryption material. Use for key rotation compliance requirements. A key can be rotated again only after a cooldown; a call inside it fails at once with the API's "Please wait ..." message rather than being retried.
+Rotate the envelope key for a specific FPE key version. Envelope rotation re-wraps the data key under a new envelope key without changing the underlying encryption material. Use for key rotation compliance requirements. A key can be rotated again only after a cooldown; a call inside it fails at once with the API's "Please wait ..." message rather than being retried. No failed call is retried; after a 5xx, check with `get_key` whether the rotation happened.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
