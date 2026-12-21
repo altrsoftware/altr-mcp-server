@@ -29,8 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   user, as the console does: `service_user_id` is required, and it takes
   `max_number_of_connections`, `warehouse_name` and `snowflake_role`.
   `database_type` and password auth (`database_username`,
-  `database_password`, `hostname`, `database_port`) are gone. Migration:
-  create a Snowflake service user and pass its ID.
+  `database_password`, `hostname`, `database_port`) are gone, so it no
+  longer connects OLTP databases. Migration: for Snowflake, create a
+  Snowflake service user and pass its ID; connect database repositories
+  with the sidecar tools (`create_sc_repo`).
 - **Breaking:** `create_databricks_database` takes
   `databricks_service_principal_id`, `oauth_secret` and an optional
   `databricks_cluster_id` (serverless when omitted), as the console does.
@@ -38,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `service_user_id` are gone. Migration: pass the service principal's
   application ID and an OAuth secret.
 - **Breaking:** `update_database` takes the settings the console's edit
-  drawer changes, and refuses another platform's settings. New:
+  drawer changes, updates only Snowflake and Databricks data sources, and
+  refuses another platform's settings. New:
   `fpe_runtime_database` and `fpe_runtime_schema` (together),
   `databricks_service_principal_id`, `oauth_secret` and
   `databricks_cluster_id`. Gone: `max_number_of_batches`,
@@ -48,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two from the stored values, and a new Databricks secret or cluster is
   followed by a connection check, as in the console. Migration: drop the
   removed arguments; pass `oauth_secret` instead of `database_password`
-  for Databricks.
+  for Databricks; manage database repositories with the sidecar tools.
 
 ### Fixed
 - `revoke_job_decisions` failed on every call: it sent its scope as query

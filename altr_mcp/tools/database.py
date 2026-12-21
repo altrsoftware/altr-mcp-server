@@ -301,7 +301,9 @@ def register(mcp: FastMCP) -> None:
         oauth_secret and databricks_cluster_id. A new service principal
         needs its oauth_secret; a new secret alone keeps the stored
         service principal. After a new secret or cluster, ALTR checks
-        the connection again, as the console does.
+        the connection again, as the console does, and returns that
+        check as status_sync. The update is saved even if status_sync
+        fails; a 400 there means a check was already running.
 
         reinvoke=true retries a Snowflake data source whose connection
         failed, as the console's Retry Connection button does; pass nothing

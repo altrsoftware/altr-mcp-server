@@ -530,7 +530,7 @@ uv run pytest -v
 uv run pytest tests/integration/test_database.py
 
 # Run a specific test
-uv run pytest tests/integration/test_database.py::test_create_database_with_service_user
+uv run pytest tests/integration/test_database.py::test_create_database_matches_the_console
 
 # Run with coverage report (terminal)
 uv run pytest --cov=altr_mcp --cov-report=term-missing

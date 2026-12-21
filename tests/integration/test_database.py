@@ -300,6 +300,21 @@ async def test_update_database_databricks_secret_rechecks_the_connection(
     assert result["status_sync"]["success"] is True
 
 
+async def test_update_database_cluster_change_alone_rechecks(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _stored(httpx_mock, DBX_STORED)
+    httpx_mock.add_response(method="PATCH", url=f"{BASE}/api/databases/7",
+                            json={"data": {}, "success": True})
+    httpx_mock.add_response(method="PATCH", url=f"{BASE}/api/databases/7/status",
+                            json={"data": {}, "success": True})
+    fn = await get_tool(mcp, "update_database")
+    result = await fn(database_id=7, databricks_cluster_id="0123-abc")
+    calls = _bodies(httpx_mock)
+    assert calls[1] == ("PATCH", "/api/databases/7", {"databricksClusterId": "0123-abc"})
+    assert calls[2][:2] == ("PATCH", "/api/databases/7/status")
+    assert result["status_sync"]["success"] is True
+
+
 async def test_update_database_new_service_principal_with_its_secret(
         httpx_mock: HTTPXMock, test_env, mcp):
     _stored(httpx_mock, DBX_STORED)
