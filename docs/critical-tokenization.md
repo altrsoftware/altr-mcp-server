@@ -1,8 +1,8 @@
 # Critical Tokenization Tools (4 tools)
 
-Tokenize and detokenize sensitive values using ALTR critical tokenization. Critical tokens have the format `token_XXXX...` (64+ characters). Unlike vaulted tokenization, invalid tokens are silently ignored during deletion.
+Tokenize and detokenize sensitive values using ALTR critical tokenization. Critical tokens are `token_` followed by 64 letters and digits (70 characters). Unlike vaulted tokenization, invalid tokens are silently ignored during deletion.
 
-Maximum 1024 values per call. Each value must be under 128 UTF-8 code units.
+1 to 1024 values per call, each 1 to 128 characters. The tools refuse a call outside these limits before sending it, naming the key but not the value.
 
 ## Tool Summary
 
@@ -25,14 +25,14 @@ All four tools accept a `dict[str, str]` where keys are user-defined identifiers
 
 | Service | Token format | Max values per call | Max value size |
 |---------|-------------|---------------------|----------------|
-| Vault | `vaultn_...` / `vaultd_...` | 4096 | 1024 chars |
-| Critical | `token_XXXX...` (64+ chars) | 1024 | 128 UTF-8 code units |
+| Vault | `vaultn_` / `vaultd_` and 64 characters (71) | 1024 | 128 bytes in UTF-8 |
+| Critical | `token_` and 64 letters and digits (70) | 1024 | 128 characters |
 
 ## Tool Details
 
 ### critical_tokenize
 
-Tokenize plaintext values. Each value must be under 128 UTF-8 code units. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
+Tokenize plaintext values. Each value must be 1 to 128 characters. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

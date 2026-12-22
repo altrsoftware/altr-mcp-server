@@ -3,7 +3,9 @@
 Tests encode_values and decode_response from altr_mcp.utils.tokens, which
 the vault and critical tokenization tools share.
 """
-from altr_mcp.utils.tokens import decode_response, encode_values
+import pytest
+
+from altr_mcp.utils.tokens import check_values, decode_response, encode_values
 
 
 # ── encode_values ────────────────────────────────────────────────────────────
@@ -76,3 +78,27 @@ def test_encode_then_decode_roundtrip():
     encoded, key_map = encode_values(original)
     decoded = decode_response(encoded, key_map)
     assert decoded == original
+
+
+# ── check_values ─────────────────────────────────────────────────────────────
+
+def test_check_values_accepts_the_limits():
+    check_values({f"k{i}": "x" for i in range(1024)})
+    check_values({"a": "x" * 128}, size="bytes")
+    check_values({"a": "é" * 128}, size="characters")
+
+
+@pytest.mark.parametrize("values, size, message", [
+    ({}, None, "Pass 1 to 1024 values a call; got 0."),
+    ({f"k{i}": "x" for i in range(1025)}, None, "Pass 1 to 1024 values a call; got 1025."),
+    ({"ssn": ""}, None, "The value for 'ssn' is empty."),
+    ({"ssn": ""}, "characters", "The value for 'ssn' is empty."),
+    ({"ssn": "x" * 129}, "bytes", "The value for 'ssn' is 129 bytes; the limit is 128."),
+    ({"ssn": "é" * 65}, "bytes", "The value for 'ssn' is 130 bytes; the limit is 128."),
+    ({"ssn": "é" * 129}, "characters",
+     "The value for 'ssn' is 129 characters; the limit is 128."),
+])
+def test_check_values_refuses(values, size, message):
+    with pytest.raises(ValueError) as error:
+        check_values(values, size=size)
+    assert str(error.value) == message

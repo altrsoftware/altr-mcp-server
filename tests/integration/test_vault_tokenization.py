@@ -218,3 +218,37 @@ async def test_vault_detokenize_retry_exhaustion_raises(
     fn = await get_tool(mcp, "vault_detokenize")
     with pytest.raises(ToolError, match="Retry exhausted"):
         await fn(tokens={"ssn": "vaultd_tok1"})
+
+
+# ── limits ───────────────────────────────────────────────────────────────────
+
+async def test_vault_tokenize_refuses_a_value_over_the_limit_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """The API refuses the whole batch; the tool names the key, not the value."""
+    fn = await get_tool(mcp, "vault_tokenize")
+    with pytest.raises(
+            ToolError, match="The value for 'ssn' is 130 bytes; the limit is 128.") as error:
+        await fn(values={"ssn": "é" * 65, "zip": "12345"})
+    assert "é" * 1 not in str(error.value)
+    assert httpx_mock.get_requests() == []
+
+
+async def test_vault_tokenize_sends_a_value_at_the_limit(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json=_ok({"field000": "tok"}))
+    fn = await get_tool(mcp, "vault_tokenize")
+    await fn(values={"ssn": "x" * 128})
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("tool", ["vault_detokenize", "vault_partial_detokenize",
+                                  "vault_delete_tokens"])
+async def test_vault_refuses_more_than_1024_values_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    fn = await get_tool(mcp, tool)
+    arg = "values" if "partial" in tool else "tokens"
+    with pytest.raises(ToolError, match="Pass 1 to 1024 values a call; got 1025."):
+        await fn(**{arg: {f"k{i}": "tok" for i in range(1025)}})
+    with pytest.raises(ToolError, match="got 0."):
+        await fn(**{arg: {}})
+    assert httpx_mock.get_requests() == []

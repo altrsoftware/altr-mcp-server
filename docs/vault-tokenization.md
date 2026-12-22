@@ -2,7 +2,7 @@
 
 Tokenize and detokenize sensitive values using ALTR vaulted tokenization. Vault tokens use the prefix `vaultn_` (non-deterministic) or `vaultd_` (deterministic). Plaintext is stored in the ALTR vault and can be recovered from the token at any time.
 
-Rate limits: 492 requests/month, 50 requests/second. Maximum 4096 values per call.
+Rate limits: 492 requests/month, 50 requests/second. 1 to 1024 values per call, none of them empty. The tools refuse a call outside these limits before sending it, naming the key but not the value.
 
 ## Tool Summary
 
@@ -25,7 +25,7 @@ All four tools accept a `dict[str, str]` where keys are user-defined identifiers
 
 ### vault_tokenize
 
-Tokenize plaintext values. Each value must be under 1024 characters. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
+Tokenize plaintext values. Each value must be 1 to 128 bytes in UTF-8, so fewer characters when a value has non-ASCII characters. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
