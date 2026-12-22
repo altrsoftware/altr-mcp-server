@@ -37,7 +37,7 @@ Common status codes:
 
 ### Retryable Errors (429, 5xx)
 
-Transient errors (429 Too Many Requests, 500, 502, 503) are automatically retried up to 3 times with exponential backoff and jitter, except for calls that aren't safe to repeat (see Notes). If all retries fail:
+Transient errors (429 Too Many Requests, 500, 502, 503) are automatically retried up to 3 times with exponential backoff and jitter, except for calls that aren't safe or useful to repeat (see Notes). If all retries fail:
 
 ```json
 {
