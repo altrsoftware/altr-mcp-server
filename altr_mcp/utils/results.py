@@ -2,11 +2,15 @@
 import json
 
 
+def _text(message):
+    return "; ".join(map(str, message)) if isinstance(message, list) else message
+
+
 def failure(response) -> str | None:
     """The upstream's reason when a call failed, else None.
 
     Error bodies carry the reason as `data.message` (tokenization) or
-    `message` (key management).
+    `message` (key management); a list of messages is joined with "; ".
     """
     if not isinstance(response, dict) or response.get("success") is not False:
         return None
@@ -16,8 +20,7 @@ def failure(response) -> str | None:
         data = response.get("data")
         message = (data.get("message") if isinstance(data, dict) else None) \
             or response.get("message")
-        if isinstance(message, list):
-            message = "; ".join(map(str, message))
+        message = _text(message)
         if status is None:
             return str(message or "the API reported a failure")
         return str(message or f"HTTP {status}")
@@ -33,6 +36,5 @@ def failure(response) -> str | None:
             message = (parsed.get("data") or {}).get("message") or parsed.get("message")
         except AttributeError:
             message = None
-    if isinstance(message, list):
-        message = "; ".join(map(str, message))
+    message = _text(message)
     return f"HTTP {status}" + (f": {message}" if message else "")
