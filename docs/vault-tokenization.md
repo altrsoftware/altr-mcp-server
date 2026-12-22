@@ -25,7 +25,7 @@ All four tools accept a `dict[str, str]` where keys are user-defined identifiers
 
 ### vault_tokenize
 
-Tokenize plaintext values. Each value must be under 1024 characters.
+Tokenize plaintext values. Each value must be under 1024 characters. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

@@ -8,6 +8,7 @@ the {success, data, error} response shape.
 """
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pytest_httpx import HTTPXMock
 
 from altr_mcp.tools.vault_tokenization import register
@@ -136,78 +137,84 @@ async def test_vault_partial_detokenize_url_contains_partial(
 
 async def test_vault_delete_tokens_happy_path(
         httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(json=_ok({"field000": "deleted"}))
+    httpx_mock.add_response(json=_ok({"ok": True}))
     fn = await get_tool(mcp, "vault_delete_tokens")
     result = await fn(tokens={"ssn": "vaultd_tok1"})
-    assert result["success"] is True
-    assert result["data"] == {"ssn": "deleted"}
+    assert result == {"success": True, "data": {"ok": True}, "error": None}
 
 
 async def test_vault_delete_tokens_url_contains_delete(
         httpx_mock: HTTPXMock, test_env, mcp):
-    httpx_mock.add_response(json=_ok({"field000": "deleted"}))
+    httpx_mock.add_response(json=_ok({"ok": True}))
     fn = await get_tool(mcp, "vault_delete_tokens")
     await fn(tokens={"k": "vaultd_tok"})
     assert "delete" in str(httpx_mock.get_request().url)
 
 
-# ── error path ───────────────────────────────────────────────────────────────
+# ── errors ───────────────────────────────────────────────────────────────────
+#
+# Every failure raises, so a failed call can't read as a result.
 
-async def test_vault_tokenize_error_path(
+async def test_vault_tokenize_error_raises_the_api_message(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(status_code=400, json={
+        "data": {"message": "Bad Request", "statusCode": 400}, "success": False})
+    fn = await get_tool(mcp, "vault_tokenize")
+    with pytest.raises(ToolError, match="Vault tokenize failed: HTTP 400: Bad Request"):
+        await fn(values={"ssn": "123-45-6789"})
+
+
+async def test_vault_error_without_a_body_raises_the_status(
         httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(status_code=404)
-    fn = await get_tool(mcp, "vault_tokenize")
-    result = await fn(values={"ssn": "123-45-6789"})
-    assert result["success"] is True
-    assert result["data"].get("success") is False
+    fn = await get_tool(mcp, "vault_detokenize")
+    with pytest.raises(ToolError, match="Vault detokenize failed: HTTP 404"):
+        await fn(tokens={"ssn": "vaultd_tok1"})
 
 
-async def test_vault_invalid_json_response(
+async def test_vault_non_json_body_raises(
         httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(
         content=b"<html>Bad Gateway</html>",
         headers={"Content-Type": "text/html"},
     )
+    fn = await get_tool(mcp, "vault_detokenize")
+    with pytest.raises(ToolError, match="unexpected response"):
+        await fn(tokens={"ssn": "vaultd_tok1"})
+
+
+async def test_vault_unenveloped_body_raises(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json={"success": True, "unexpected": "shape"})
+    fn = await get_tool(mcp, "vault_detokenize")
+    with pytest.raises(ToolError, match="unexpected response"):
+        await fn(tokens={"ssn": "vaultd_tok1"})
+
+
+async def test_vault_random_tokenize_is_not_retried(
+        httpx_mock: HTTPXMock, retry_env, mcp):
+    """A retried random tokenize would mint a second set of tokens."""
+    httpx_mock.add_response(status_code=503)
     fn = await get_tool(mcp, "vault_tokenize")
-    result = await fn(values={"ssn": "123-45-6789"})
-    assert result["success"] is True
-    assert "raw" in result["data"]
+    with pytest.raises(ToolError, match="HTTP 503 \\(not retried\\)"):
+        await fn(values={"ssn": "123-45-6789"})
+    assert len(httpx_mock.get_requests()) == 1
 
 
-async def test_vault_5xx_retry_exhaustion(
+async def test_vault_deterministic_tokenize_is_retried(
+        httpx_mock: HTTPXMock, retry_env, mcp):
+    httpx_mock.add_response(status_code=503)
+    httpx_mock.add_response(json=_ok({"field000": "vaultd_tok1"}))
+    fn = await get_tool(mcp, "vault_tokenize")
+    result = await fn(values={"ssn": "123-45-6789"}, deterministic=True)
+    assert result["data"] == {"ssn": "vaultd_tok1"}
+    assert len(httpx_mock.get_requests()) == 2
+
+
+async def test_vault_detokenize_retry_exhaustion_raises(
         httpx_mock: HTTPXMock, retry_env, mcp):
     httpx_mock.add_response(status_code=500)
     httpx_mock.add_response(status_code=500)
-    fn = await get_tool(mcp, "vault_tokenize")
-    result = await fn(values={"ssn": "123-45-6789"})
-    assert result["success"] is True
-    assert result["data"]["success"] is False
-    assert "Retry exhausted" in result["data"]["message"]
-
-
-# --- raw-fallback path --------------------------------------------------
-#
-# _decode_response only runs when the body is the {"success": true, "data":
-# {...}} envelope. api.request() has other shapes -- a wrapped non-dict, a
-# raw text body, a {success: false} error -- and those must pass through
-# untranslated rather than being fed to the key mapper.
-
-async def test_vault_detokenize_passes_through_an_unenveloped_body(
-        httpx_mock: HTTPXMock, test_env, mcp):
-    """A body without "data" is returned as-is, not key-translated."""
-    httpx_mock.add_response(json={"success": True, "unexpected": "shape"})
     fn = await get_tool(mcp, "vault_detokenize")
-    result = await fn(tokens={"ssn": "tok1"})
-    assert result["success"] is True
-    assert result["data"] == {"success": True, "unexpected": "shape"}
-
-
-async def test_vault_detokenize_passes_through_an_error_body(
-        httpx_mock: HTTPXMock, test_env, mcp):
-    """A {success: false} error body is surfaced without translation."""
-    httpx_mock.add_response(status_code=404)
-    fn = await get_tool(mcp, "vault_detokenize")
-    result = await fn(tokens={"ssn": "tok1"})
-    assert result["success"] is True
-    assert result["data"]["success"] is False
-    assert result["data"]["status_code"] == 404
+    with pytest.raises(ToolError, match="Retry exhausted"):
+        await fn(tokens={"ssn": "vaultd_tok1"})
