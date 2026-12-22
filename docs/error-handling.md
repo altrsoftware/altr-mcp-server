@@ -37,7 +37,7 @@ Common status codes:
 
 ### Retryable Errors (429, 5xx)
 
-Transient errors (429 Too Many Requests, 500, 502, 503) are automatically retried up to 3 times with exponential backoff and jitter. If all retries fail:
+Transient errors (429 Too Many Requests, 500, 502, 503) are automatically retried up to 3 times with exponential backoff and jitter, except for calls that aren't safe to repeat (see Notes). If all retries fail:
 
 ```json
 {
@@ -98,16 +98,16 @@ Any unhandled exception in a tool is caught, logged, and returned as a `ToolErro
 | 401 Unauthorized | `true` (data.success=false) | `false` | No |
 | 403 Forbidden | `true` (data.success=false) | `false` | No |
 | 404 Not Found | `true` (data.success=false) | `false` | No |
-| 429 Too Many Requests | `true` (data.success=false) | `false` | Yes (3x) |
-| 500/502/503 | `true` (data.success=false) | `false` | Yes (3x) |
+| 429 Too Many Requests | `true` (data.success=false) | `false` | Yes (3x), with exceptions |
+| 500/502/503 | `true` (data.success=false) | `false` | Yes (3x), with exceptions |
 | Validation error | `false` | `true` | No |
 | Connection error or timeout | `true` (data.success=false) | `false` | No |
 
-Some tools raise on these failures instead; see Notes.
+Some tools raise on these failures instead, and some calls aren't retried; see Notes.
 
 ## Notes
 
 - API errors (4xx/5xx) and connection errors do not raise MCP errors — the AI assistant sees them in `data` and can adapt its approach. Exceptions, which raise a `ToolError`: `approve_access_request` and `deny_access_request`, with the API's error; a paged listing (`get_policies`, `get_rules`, `get_tags`, `get_tag_values`) when any page fails, naming the HTTP status if there is one but not the URL, or that gets back the paging key or cursor it sent; `get_policy`, `get_tag_details`, `get_tag_details_by_group_id` and the policy and tag writes (`create_policy`, `add_rules`, `update_rule`, `delete_rule`, `set_policy_active`, `delete_policy`, `connect_tag`, `update_tag`, `disconnect_tag`, `disconnect_tag_by_details`), with the API's error; `get_classification_report` when the report download can't connect or times out; every key management, vault tokenization and critical tokenization tool, with the API's error, and `critical_delete_tokens` when some tokens weren't deleted, naming their keys; and tools whose failed lookup stops them before their main call
-- Some calls are not retried: a random (non-deterministic) `vault_tokenize` or `critical_tokenize`, since a repeat mints a second set of tokens and orphans the first; `rotate_key`, whose 429 is a cooldown of up to 30 minutes and which a repeat after a lost response would run into; and a 429 from `trigger_report_definition`, a 5-minute cooldown
+- Some calls are not retried: a random (non-deterministic) `vault_tokenize` or `critical_tokenize`, since a repeat mints a second set of tokens and orphans the first; `rotate_key`, whose 429 is a cooldown (30 minutes by default) and which a repeat after a lost response would run into; and a 429 from `trigger_report_definition`, a 5-minute cooldown
 - Otherwise only validation errors and unexpected exceptions raise MCP `ToolError` (with `isError: true`), which signals the client that something went wrong at the tool level
 - All errors are logged via structlog with correlation IDs for debugging

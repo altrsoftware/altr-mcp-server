@@ -12,7 +12,13 @@ def failure(response) -> str | None:
         return None
     status = response.get("status_code")
     if "body" not in response:
-        return str(response.get("message") or f"HTTP {status}")
+        # A 2xx body with success false, or api.request's own failure.
+        data = response.get("data")
+        message = (data.get("message") if isinstance(data, dict) else None) \
+            or response.get("message")
+        if status is None:
+            return str(message or "the API reported a failure")
+        return str(message or f"HTTP {status}")
     body = (response.get("body") or "").strip()
     try:
         parsed = json.loads(body)

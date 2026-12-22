@@ -250,7 +250,7 @@ async def test_key_management_error_raises_the_api_message(
 
 async def test_rotate_key_cooldown_is_not_retried(
         httpx_mock: HTTPXMock, retry_env, mcp):
-    """The cooldown lasts up to 30 minutes; retrying only hides its message."""
+    """The cooldown lasts 30 minutes by default; retrying only hides its message."""
     httpx_mock.add_response(status_code=429, json={
         "statusCode": 429,
         "message": "Too Many Requests: Please wait '19 minutes and 56 seconds' "

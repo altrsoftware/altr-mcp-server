@@ -61,6 +61,6 @@ async def deactivate_key(
 async def rotate_key(
         auth, namespace: str, name: str, sequence: str) -> dict:
     url = f"{_base()}/keys/{_seg(namespace)}/{_seg(name)}/sequence/{_seg(sequence)}/rotate"
-    # Not repeatable: a 429 is a cooldown of up to 30 minutes, and a repeat
+    # Not repeatable: a 429 is a cooldown (30 minutes by default), and a repeat
     # after a lost response would run into it.
     return await api.request("PATCH", url, auth, {}, retry_429=False, retry=False)

@@ -498,7 +498,7 @@ Verify `ORG_ID`, `MAPI_KEY`, and `MAPI_SECRET` are set in the `env` block of you
 | `401` | Invalid credentials | Verify `MAPI_KEY` / `MAPI_SECRET` in the ALTR console under **Settings > Preferences > API** |
 | `403` | Feature not enabled for this organization | The endpoint exists but is gated by an ALTR feature flag your org doesn't have turned on. Contact ALTR support to confirm the feature is enabled for your account. |
 | `404` | Resource not found | Confirm the ID exists in your organization |
-| `429` | Rate limited | The server retries automatically up to 3× with backoff; if persistent, reduce request frequency |
+| `429` | Rate limited | The server retries automatically up to 3× with backoff, except for calls that aren't safe to repeat (see [error handling](docs/error-handling.md)); if persistent, reduce request frequency |
 
 ### A tool is missing from the tool list
 

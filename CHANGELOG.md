@@ -25,7 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the 17 key management, vault tokenization and critical
   tokenization tools raise the API's error instead of returning it inside
   a `success: true` result, as the policy and tag tools do since 0.12.0.
-  Migration: handle the tool error where you checked `data.success`.
+  `deactivate_key` and `deactivate_tweak` also fail for a version that is
+  missing or already deactivated, where the API answers 204, and
+  `critical_delete_tokens` fails when some tokens weren't deleted.
+  Migration: handle the tool error (MCP `isError`) where you checked
+  `data.success`, and treat "already deactivated" as done if you re-run
+  deactivations.
 
 ### Fixed
 - `revoke_job_decisions` failed on every call: it sent its scope as query
