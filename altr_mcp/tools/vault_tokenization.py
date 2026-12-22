@@ -19,6 +19,7 @@ def register(mcp: FastMCP) -> None:
 
         Replaces plaintext strings with vault tokens. Non-deterministic
         tokens use the prefix `vaultn_`; deterministic tokens use `vaultd_`.
+        Either prefix is followed by 64 characters (71 in all).
         Tokens are stored in the ALTR vault and can be detokenized later.
 
         Rate-limited to 492 requests/month and 50 requests/second.

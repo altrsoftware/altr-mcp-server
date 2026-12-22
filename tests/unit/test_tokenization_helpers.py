@@ -86,12 +86,18 @@ def test_check_values_accepts_the_limits():
     check_values({f"k{i}": "x" for i in range(1024)})
     check_values({"a": "x" * 128}, size="bytes")
     check_values({"a": "é" * 128}, size="characters")
+    check_values({"a": ""})
+
+
+def test_check_values_counts_a_lone_surrogate_without_quoting_it():
+    with pytest.raises(ValueError) as error:
+        check_values({"ssn": "\ud800" * 43}, size="bytes")
+    assert str(error.value) == "The value for 'ssn' is 129 bytes; the limit is 128."
 
 
 @pytest.mark.parametrize("values, size, message", [
     ({}, None, "Pass 1 to 1024 values a call; got 0."),
     ({f"k{i}": "x" for i in range(1025)}, None, "Pass 1 to 1024 values a call; got 1025."),
-    ({"ssn": ""}, None, "The value for 'ssn' is empty."),
     ({"ssn": ""}, "characters", "The value for 'ssn' is empty."),
     ({"ssn": "x" * 129}, "bytes", "The value for 'ssn' is 129 bytes; the limit is 128."),
     ({"ssn": "é" * 65}, "bytes", "The value for 'ssn' is 130 bytes; the limit is 128."),

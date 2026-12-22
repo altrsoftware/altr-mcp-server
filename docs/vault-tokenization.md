@@ -1,8 +1,8 @@
 # Vault Tokenization Tools (4 tools)
 
-Tokenize and detokenize sensitive values using ALTR vaulted tokenization. Vault tokens use the prefix `vaultn_` (non-deterministic) or `vaultd_` (deterministic). Plaintext is stored in the ALTR vault and can be recovered from the token at any time.
+Tokenize and detokenize sensitive values using ALTR vaulted tokenization. Vault tokens use the prefix `vaultn_` (non-deterministic) or `vaultd_` (deterministic), followed by 64 characters (71 in all). Plaintext is stored in the ALTR vault and can be recovered from the token at any time.
 
-Rate limits: 492 requests/month, 50 requests/second. 1 to 1024 values per call, none of them empty. The tools refuse a call outside these limits before sending it, naming the key but not the value.
+Rate limits: 492 requests/month, 50 requests/second. 1 to 1024 values per call. The tools refuse a call outside the limits before sending it, naming the key but not the value.
 
 ## Tool Summary
 

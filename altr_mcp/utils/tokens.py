@@ -10,17 +10,21 @@ def check_values(values: dict[str, str], *, size: str | None = None) -> None:
     """Refuse a batch the API would reject, naming keys but never values.
 
     size: "bytes" (vault: UTF-8 bytes) or "characters" (critical) to check
-    each value is 1 to MAX_VALUE_SIZE long; None checks only that values
-    aren't empty.
+    each value is 1 to MAX_VALUE_SIZE long; None checks only the count.
     """
     if not 1 <= len(values) <= MAX_VALUES:
         raise ValueError(
             f"Pass 1 to {MAX_VALUES} values a call; got {len(values)}.")
+    if size is None:
+        return
     for key, value in values.items():
-        length = len(value.encode("utf-8")) if size == "bytes" else len(value)
+        # surrogatepass counts a lone surrogate as 3 bytes, as the API does,
+        # instead of raising an error that quotes it.
+        length = (len(value.encode("utf-8", "surrogatepass")) if size == "bytes"
+                  else len(value))
         if length == 0:
             raise ValueError(f"The value for {key!r} is empty.")
-        if size and length > MAX_VALUE_SIZE:
+        if length > MAX_VALUE_SIZE:
             raise ValueError(
                 f"The value for {key!r} is {length} {size}; the limit is "
                 f"{MAX_VALUE_SIZE}.")

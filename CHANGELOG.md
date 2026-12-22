@@ -63,9 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deactivations.
 
 ### Fixed
-- The vault tokenization tools accepted up to 4,096 values and values of
-  up to 1,024 characters, which the API refuses: it takes 1 to 1,024 values
-  a call, each 1 to 128 bytes in UTF-8. The vault and critical tools now
+- The vault tokenization tools documented limits of 4,096 values and
+  1,024 characters a value, which the API refuses: it takes 1 to 1,024
+  values a call, and tokenize values of 1 to 128 bytes in UTF-8. The vault and critical tools now
   refuse a batch outside the API's limits before sending it, naming the key
   but not the value, and the docs give the right limits and token formats.
 - `revoke_job_decisions` failed on every call: it sent its scope as query

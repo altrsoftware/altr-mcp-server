@@ -76,7 +76,8 @@ def register(mcp: FastMCP) -> None:
         (`token_` and 64 letters and digits, 70 characters). For mixed inputs (tokens
         and non-tokens), use `critical_partial_detokenize` instead.
 
-        1 to 1024 values per call. Tokens are case-sensitive.
+        1 to 1024 values per call, each 1 to 128 characters. Tokens are
+        case-sensitive.
 
         Args:
             tokens: Dict mapping user-defined keys to critical tokens
@@ -100,7 +101,7 @@ def register(mcp: FastMCP) -> None:
         values are present. Valid tokens are detokenized; all other values
         are returned as-is.
 
-        1 to 1024 values per call.
+        1 to 1024 values per call, each 1 to 128 characters.
 
         Args:
             values: Dict mapping user-defined keys to critical tokens or
@@ -127,7 +128,7 @@ def register(mcp: FastMCP) -> None:
         and names their keys; the others were deleted, and calling again
         with the named keys is safe.
 
-        1 to 1024 values per call.
+        1 to 1024 values per call, each 1 to 128 characters.
 
         Args:
             tokens: Dict mapping user-defined keys to critical tokens to
