@@ -12,9 +12,9 @@ def check_values(values: dict[str, str], *,
                  size: Literal["bytes", "characters"] | None = None) -> None:
     """Refuse a batch the API would reject, naming keys but never values.
 
-    Every value must be valid Unicode. size: "bytes" (vault: UTF-8 bytes) or
-    "characters" (critical) also checks each value is 1 to MAX_VALUE_SIZE
-    long; None skips the size check.
+    Always checks there are 1 to MAX_VALUES values and each is valid Unicode.
+    size: "bytes" (vault: UTF-8 bytes) or "characters" (critical) also checks
+    each value is 1 to MAX_VALUE_SIZE long; None skips the size check.
     """
     if not 1 <= len(values) <= MAX_VALUES:
         raise ValueError(
