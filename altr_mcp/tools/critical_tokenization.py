@@ -5,9 +5,7 @@ from altr_mcp.settings import get_settings
 from altr_mcp.utils import critical_tokenization
 from altr_mcp.utils.logging import log_tool
 from altr_mcp.utils.results import failure
-from altr_mcp.utils.tokens import decoded_data, encode_values
-
-_MAX_VALUES = 1024
+from altr_mcp.utils.tokens import check_values, decoded_data, encode_values
 
 
 def _delete_result(response, key_map: dict[str, str]) -> dict:
@@ -45,12 +43,12 @@ def register(mcp: FastMCP) -> None:
         """Tokenize plaintext values using ALTR critical tokenization.
 
         Replaces plaintext strings with critical tokens
-        (format: `token_XXXX...`, 64+ chars). Tokens can be detokenized
+        (`token_` and 64 letters and digits, 70 characters). Tokens can be detokenized
         later. Deterministic tokenization produces the same token for the
         same input value.
 
-        Maximum 1024 values per call. Each value must be under 128 UTF-8
-        code units.
+        1 to 1024 values per call. Each value must be 1 to 128
+        characters.
 
         Args:
             values: Dict mapping user-defined keys to plaintext strings
@@ -61,6 +59,7 @@ def register(mcp: FastMCP) -> None:
                 (random token each time): a failed call is not retried, since
                 a repeat would mint a second set of tokens.
         """
+        check_values(values, size="characters")
         settings = get_settings()
         encoded, key_map = encode_values(values)
         response = await critical_tokenization.tokenize(
@@ -74,16 +73,18 @@ def register(mcp: FastMCP) -> None:
         """Detokenize critical tokens to recover plaintext values.
 
         Fails if any value in `tokens` is not a valid critical token
-        (format: `token_XXXX...`, 64+ chars). For mixed inputs (tokens
+        (`token_` and 64 letters and digits, 70 characters). For mixed inputs (tokens
         and non-tokens), use `critical_partial_detokenize` instead.
 
-        Maximum 1024 values per call. Tokens are case-sensitive.
+        1 to 1024 values per call, each 1 to 128 characters. Tokens are
+        case-sensitive.
 
         Args:
             tokens: Dict mapping user-defined keys to critical tokens
                 (e.g. {"ssn": "token_abc123...",
                 "email": "token_xyz456..."}).
         """
+        check_values(tokens, size="characters")
         settings = get_settings()
         encoded, key_map = encode_values(tokens)
         response = await critical_tokenization.detokenize(
@@ -100,7 +101,7 @@ def register(mcp: FastMCP) -> None:
         values are present. Valid tokens are detokenized; all other values
         are returned as-is.
 
-        Maximum 1024 values per call.
+        1 to 1024 values per call, each 1 to 128 characters.
 
         Args:
             values: Dict mapping user-defined keys to critical tokens or
@@ -108,6 +109,7 @@ def register(mcp: FastMCP) -> None:
                 (e.g. {"ssn": "token_abc123...",
                 "name": "already-plaintext"}).
         """
+        check_values(values, size="characters")
         settings = get_settings()
         encoded, key_map = encode_values(values)
         response = await critical_tokenization.partial_detokenize(
@@ -126,13 +128,14 @@ def register(mcp: FastMCP) -> None:
         and names their keys; the others were deleted, and calling again
         with the named keys is safe.
 
-        Maximum 1024 values per call.
+        1 to 1024 values per call, each 1 to 128 characters.
 
         Args:
             tokens: Dict mapping user-defined keys to critical tokens to
                 delete (e.g. {"ssn": "token_abc123...",
                 "email": "token_xyz456..."}).
         """
+        check_values(tokens, size="characters")
         settings = get_settings()
         encoded, key_map = encode_values(tokens)
         response = await critical_tokenization.delete_tokens(

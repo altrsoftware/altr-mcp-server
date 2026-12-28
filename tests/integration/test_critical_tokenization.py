@@ -5,6 +5,8 @@ Tests the critical tokenization tools using pytest-httpx to mock HTTP
 responses. Mirrors the vault tokenization test structure since both APIs
 share the same field000/fieldNNN encoding and tool shape.
 """
+import json
+
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -239,3 +241,69 @@ async def test_critical_json_error_without_a_message_is_not_quoted(
         await fn(values={"ssn": "123-45-6789"})
     assert "HTTP 400" in str(exc.value)
     assert "123-45-6789" not in str(exc.value)
+
+
+# ── limits ───────────────────────────────────────────────────────────────────
+
+TOOLS = [
+    "critical_tokenize", "critical_detokenize",
+    "critical_partial_detokenize", "critical_delete_tokens",
+]
+
+
+def _arg(tool):
+    return "values" if "tokenize" in tool and "detokenize" not in tool \
+        or "partial" in tool else "tokens"
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_critical_refuses_a_value_over_the_limit_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    """The API refuses the whole batch; the tool names the key, not the value."""
+    fn = await get_tool(mcp, tool)
+    with pytest.raises(ToolError) as error:
+        await fn(**{_arg(tool): {"ssn": "secret" + "x" * 123, "zip": "12345"}})
+    message = json.loads(str(error.value))["error"]
+    assert message.endswith("The value for 'ssn' is 129 characters; the limit is 128.")
+    assert "secret" not in message
+    assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_critical_refuses_an_empty_value_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    fn = await get_tool(mcp, tool)
+    with pytest.raises(ToolError, match="The value for 'ssn' is empty."):
+        await fn(**{_arg(tool): {"ssn": ""}})
+    assert httpx_mock.get_requests() == []
+
+
+async def test_critical_tokenize_sends_a_value_at_the_limit(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json=_ok({"field000": "tok"}))
+    fn = await get_tool(mcp, "critical_tokenize")
+    await fn(values={"ssn": "é" * 128})
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_critical_refuses_a_batch_outside_1_to_1024_values_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    fn = await get_tool(mcp, tool)
+    with pytest.raises(ToolError, match="Pass 1 to 1024 values a call; got 1025."):
+        await fn(**{_arg(tool): {f"k{i}": "tok" for i in range(1025)}})
+    with pytest.raises(ToolError, match="got 0."):
+        await fn(**{_arg(tool): {}})
+    assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_critical_sends_128_characters_on_every_tool(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    """The limit counts characters, not bytes: 128 "é" are 256 bytes."""
+    body = ({"unprocessed": [], "success": True} if tool == "critical_delete_tokens"
+            else _ok({"field000": "tok"}))
+    httpx_mock.add_response(json=body)
+    fn = await get_tool(mcp, tool)
+    await fn(**{_arg(tool): {"ssn": "é" * 128}})
+    assert len(httpx_mock.get_requests()) == 1

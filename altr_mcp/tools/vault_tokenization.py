@@ -4,9 +4,7 @@ from mcp.types import ToolAnnotations
 from altr_mcp.settings import get_settings
 from altr_mcp.utils import vault_tokenization
 from altr_mcp.utils.logging import log_tool
-from altr_mcp.utils.tokens import decoded_data, encode_values
-
-_MAX_VALUES = 4096
+from altr_mcp.utils.tokens import check_values, decoded_data, encode_values
 
 
 def register(mcp: FastMCP) -> None:
@@ -21,11 +19,12 @@ def register(mcp: FastMCP) -> None:
 
         Replaces plaintext strings with vault tokens. Non-deterministic
         tokens use the prefix `vaultn_`; deterministic tokens use `vaultd_`.
+        Either prefix is followed by 64 characters (71 in all).
         Tokens are stored in the ALTR vault and can be detokenized later.
 
         Rate-limited to 492 requests/month and 50 requests/second.
-        Maximum 4096 values per call. Each value must be under 1024
-        characters.
+        1 to 1024 values per call. Each value must be 1 to 128 bytes in
+        UTF-8.
 
         Args:
             values: Dict mapping user-defined keys to plaintext strings
@@ -36,6 +35,7 @@ def register(mcp: FastMCP) -> None:
                 (random token each time): a failed call is not retried, since
                 a repeat would mint a second set of tokens.
         """
+        check_values(values, size="bytes")
         settings = get_settings()
         encoded, key_map = encode_values(values)
         response = await vault_tokenization.tokenize(
@@ -53,13 +53,14 @@ def register(mcp: FastMCP) -> None:
         non-tokens), use `vault_partial_detokenize` instead.
 
         Rate-limited to 492 requests/month and 50 requests/second.
-        Maximum 4096 values per call. Tokens are case-sensitive.
+        1 to 1024 values per call. Tokens are case-sensitive.
 
         Args:
             tokens: Dict mapping user-defined keys to vault tokens
                 (e.g. {"ssn": "vaultn_abc123...",
                 "email": "vaultn_xyz456..."}).
         """
+        check_values(tokens)
         settings = get_settings()
         encoded, key_map = encode_values(tokens)
         response = await vault_tokenization.detokenize(settings.auth, encoded)
@@ -76,7 +77,7 @@ def register(mcp: FastMCP) -> None:
         returned as-is.
 
         Rate-limited to 492 requests/month and 50 requests/second.
-        Maximum 4096 values per call.
+        1 to 1024 values per call.
 
         Args:
             values: Dict mapping user-defined keys to vault tokens or
@@ -84,6 +85,7 @@ def register(mcp: FastMCP) -> None:
                 (e.g. {"ssn": "vaultn_abc123...",
                 "name": "already-plaintext"}).
         """
+        check_values(values)
         settings = get_settings()
         encoded, key_map = encode_values(values)
         response = await vault_tokenization.partial_detokenize(
@@ -101,13 +103,14 @@ def register(mcp: FastMCP) -> None:
         generated.
 
         Rate-limited to 492 requests/month and 50 requests/second.
-        Maximum 4096 values per call.
+        1 to 1024 values per call.
 
         Args:
             tokens: Dict mapping user-defined keys to vault tokens to
                 delete (e.g. {"ssn": "vaultn_abc123...",
                 "email": "vaultn_xyz456..."}).
         """
+        check_values(tokens)
         settings = get_settings()
         encoded, key_map = encode_values(tokens)
         response = await vault_tokenization.delete_tokens(settings.auth, encoded)
