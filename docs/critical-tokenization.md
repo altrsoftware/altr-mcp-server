@@ -32,7 +32,7 @@ All four tools accept a `dict[str, str]` where keys are user-defined identifiers
 
 ### critical_tokenize
 
-Tokenize plaintext values. Each value must be under 128 UTF-8 code units.
+Tokenize plaintext values. Each value must be under 128 UTF-8 code units. A random (non-deterministic) call is sent once and not retried on a 429 or 5xx, because a repeat would mint a second set of tokens; a deterministic call is retried.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -65,7 +65,7 @@ Detokenize critical tokens, passing non-token values through unchanged. Valid to
 
 ### critical_delete_tokens
 
-Delete critical tokens. Invalid tokens are silently ignored (no failure). If a deleted deterministic token is re-tokenized with the same plaintext, a new token is generated.
+Delete critical tokens. Invalid tokens are silently ignored (no failure). If a deleted deterministic token is re-tokenized with the same plaintext, a new token is generated. If some tokens can't be deleted, the call fails and names their keys; the others were deleted, and calling again with the named keys is safe.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

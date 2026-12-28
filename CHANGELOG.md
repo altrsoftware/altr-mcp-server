@@ -52,6 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   followed by a connection check, as in the console. Migration: drop the
   removed arguments; pass `oauth_secret` instead of `database_password`
   for Databricks; manage database repositories with the sidecar tools.
+- **Breaking:** the 17 key management, vault tokenization and critical
+  tokenization tools raise the API's error instead of returning it inside
+  a `success: true` result, as the policy and tag tools do since 0.12.0.
+  `deactivate_key` and `deactivate_tweak` also fail for a version that is
+  missing or already deactivated, where the API answers 204, and
+  `critical_delete_tokens` fails when some tokens weren't deleted.
+  Migration: handle the tool error (MCP `isError`) where you checked
+  `data.success`, and treat "already deactivated" as done if you re-run
+  deactivations.
 
 ### Fixed
 - `revoke_job_decisions` failed on every call: it sent its scope as query
@@ -65,6 +74,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the API needs the service user with any credential change on a
   service-user data source. The tool now fills in the stored service user,
   warehouse and role that the change leaves out.
+- A failed tokenize, detokenize, delete, or key or tweak call looked like
+  it worked: the tools returned the API's error inside a successful result.
+- `critical_delete_tokens` reported success when some tokens weren't
+  deleted. It now fails and names their keys.
+- `deactivate_key` and `deactivate_tweak` reported success for a version
+  that doesn't exist or is already deactivated, since the API answers 204
+  to both. They now check the version first and refuse.
+- A random `vault_tokenize` or `critical_tokenize` was retried on a 429 or
+  5xx, which could mint a second set of tokens and orphan the first. It is
+  now sent once.
+- `rotate_key` retried a cooldown 429 and then reported "Retry exhausted",
+  losing the API's "Please wait ..." message. It now fails at once with
+  that message, and isn't retried after a 5xx either, since a repeat of a
+  rotation that went through runs into the cooldown.
+- Key, tweak and namespace names are URL-encoded, so a `/`, `?`, `#` or
+  `%` in a name no longer sends the call to a different route.
 
 ## [0.12.0]
 

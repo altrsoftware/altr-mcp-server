@@ -9,7 +9,9 @@ def _base():
 async def tokenize(auth, data: dict, deterministic: bool = False) -> dict:
     url = f"{_base()}/batch"
     headers = {"X-ALTR-DETERMINISM": str(deterministic).lower()}
-    return await api.request("POST", url, auth, {}, data, headers)
+    # A retried random tokenize mints new tokens and orphans the first set.
+    return await api.request(
+        "POST", url, auth, {}, data, headers, retry=deterministic)
 
 
 async def detokenize(auth, data: dict) -> dict:
