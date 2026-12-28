@@ -4,6 +4,7 @@ from mcp.types import ToolAnnotations
 from altr_mcp.settings import get_settings
 from altr_mcp.utils import database
 from altr_mcp.utils.logging import log_tool
+from altr_mcp.utils.results import failure
 
 SNOWFLAKE = "snowflake_external_functions"
 DATABRICKS = "databricks"
@@ -28,13 +29,6 @@ def _failed(response) -> bool:
     return isinstance(response, dict) and response.get("success") is False
 
 
-def _failure(response: dict) -> str:
-    if "body" in response:
-        body = (response.get("body") or "").strip()[:200]
-        return f"HTTP {response.get('status_code')}" + (f": {body}" if body else "")
-    return str(response.get("message"))
-
-
 def _check_positive(name: str, value: int | None) -> None:
     if value is not None and value < 1:
         raise ValueError(f"{name} must be at least 1.")
@@ -48,7 +42,7 @@ def _refuse(keys, platform: str) -> None:
 async def _read_database(database_id: int) -> dict:
     response = await database._get_database(database_id, get_settings().auth)
     if _failed(response):
-        raise ValueError(f"Could not read data source {database_id}: {_failure(response)}")
+        raise ValueError(f"Could not read data source {database_id}: {failure(response)}")
     stored = response.get("data", response)
     return stored if isinstance(stored, dict) else {}
 
@@ -101,15 +95,15 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
     async def get_databases() -> dict:
-        """Discover which Snowflake databases are connected to ALTR.
+        """List every data source connected to ALTR, across all pages.
 
-        Returns connection metadata including database names and IDs. Use
-        `get_database_id` to get the numeric ID required
-        for classification jobs.
+        Returns each one's ID (needed for classification jobs), name, type
+        and connection metadata.
         """
-        settings = get_settings()
-        databases = await database._get_databases({}, settings.auth)
-        return {"success": True, "data": databases, "error": None}
+        response = await database.list_databases(get_settings().auth)
+        if _failed(response):
+            raise ValueError(f"Could not list data sources: {failure(response)}")
+        return {"success": True, "data": response["data"], "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -123,14 +117,25 @@ def register(mcp: FastMCP) -> None:
         Typical workflow: After identifying your database with `get_databases`,
         call this to get the ID needed for `create_snowflake_job` or `create_databricks_job`.
 
+        Returns the data sources with exactly this name, or, if none, those
+        whose name differs only in case. An empty list means no match.
+
         Args:
             database_name: Friendly database name as shown
                 in the ALTR UI.
         """
-        settings = get_settings()
-        response = await database._get_database_id(
-            database_name, settings.auth)
-        return {"success": True, "data": response, "error": None}
+        response = await database.list_databases(
+            get_settings().auth, {"friendlyDatabaseName": database_name})
+        if _failed(response):
+            raise ValueError(
+                f"Could not look up data source {database_name!r}: {failure(response)}")
+        rows = response["data"]["databases"]
+        # The API's name filter is a case-insensitive contains match.
+        matches = ([r for r in rows if r.get("friendlyDatabaseName") == database_name]
+                   or [r for r in rows if str(r.get("friendlyDatabaseName")).casefold()
+                       == database_name.casefold()])
+        return {"success": True,
+                "data": {"databases": matches, "count": len(matches)}, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -140,8 +145,9 @@ def register(mcp: FastMCP) -> None:
         Returns the service user IDs `create_database` needs; Snowflake
         connects only through a service user.
         """
-        settings = get_settings()
-        response = await database._get_service_users(settings.auth)
+        response = await database.list_service_users(get_settings().auth)
+        if _failed(response):
+            raise ValueError(f"Could not list service users: {failure(response)}")
         return {"success": True, "data": response, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

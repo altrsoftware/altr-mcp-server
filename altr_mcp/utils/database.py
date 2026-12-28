@@ -8,21 +8,52 @@ async def _get_databases(params: dict, auth):
     return await api.request(method, url, auth, params)
 
 
-async def _get_database_id(database_name, auth):
-    params = {
-            "friendlyDatabaseName": database_name
-    }
-    method = "GET"
-    url = f"{get_settings().altr_altrnet_base_url}/api/databases"
-    return await api.request(method, url, auth, params)
+async def list_databases(auth, params: dict | None = None) -> dict:
+    """Every data source matching params; the API returns at most 50 a page.
+
+    Returns the first failed response, or {"data": {"databases", "count"}}.
+    """
+    rows: list = []
+    while True:
+        # Sorted by id so a data source added while paging can't shift a page.
+        page = await _get_databases(
+            {**(params or {}), "limit": 50, "offset": len(rows),
+             "sortBy": "id", "orderBy": "asc"}, auth)
+        if page.get("success") is False:
+            return page
+        data = page.get("data")
+        if not isinstance(data, dict) or "databases" not in data:
+            # Such as a gateway's HTML page with a 200.
+            return {"success": False, "message": "The API didn't return a data source list."}
+        batch = data["databases"] or []
+        rows.extend(batch)
+        if not batch or len(rows) >= (data.get("count") or 0):
+            return {"data": {"databases": rows, "count": len(rows)}}
 
 
-async def _get_service_users(auth):
-    url = (
-        f"{get_settings().service_user_base_url}"
-        f"/v1/services/snowflake/users"
-    )
-    return await api.request("GET", url, auth, {})
+async def list_service_users(auth) -> dict:
+    """Every Snowflake service user, following contiguous_id across pages.
+
+    Returns the first failed response, or {"users": [...]}.
+    """
+    url = f"{get_settings().service_user_base_url}/v1/services/snowflake/users"
+    users: list = []
+    params: dict = {}
+    while True:
+        page = await api.request("GET", url, auth, params)
+        if page.get("success") is False:
+            return page
+        if "users" not in page:
+            return {"success": False, "message": "The API didn't return a service user list."}
+        users.extend(page["users"] or [])
+        # A page can be empty while a cursor is still returned.
+        cursor = page.get("contiguous_id")
+        if not cursor:
+            return {"users": users}
+        if cursor == params.get("contiguous_id"):
+            return {"success": False,
+                    "message": "The API returned the paging cursor it was just sent."}
+        params["contiguous_id"] = cursor
 
 
 async def _get_database(database_id: int, auth):
