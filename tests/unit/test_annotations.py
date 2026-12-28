@@ -55,6 +55,7 @@ GET_LIST_TOOLS = [
     "get_scan_object_supported_types",
     # database.py
     "get_databases", "get_database_id", "get_service_users",
+    "get_database", "get_database_status",
     # access_request.py
     "get_access_requests", "get_access_request",
     # telemetry.py

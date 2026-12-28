@@ -25,6 +25,19 @@ async def _get_service_users(auth):
     return await api.request("GET", url, auth, {})
 
 
+async def _get_database(database_id: int, auth):
+    url = f"{get_settings().altr_altrnet_base_url}/api/databases/{database_id}"
+    return await api.request("GET", url, auth, {})
+
+
+async def _get_database_status(database_id: int, auth):
+    url = (
+        f"{get_settings().altr_altrnet_base_url}"
+        f"/api/databases/{database_id}/status"
+    )
+    return await api.request("GET", url, auth, {})
+
+
 async def _create_database(data: dict, auth):
     url = f"{get_settings().altr_altrnet_base_url}/api/databases"
     return await api.request("POST", url, auth, {}, data=data)

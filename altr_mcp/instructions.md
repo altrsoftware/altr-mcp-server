@@ -51,8 +51,9 @@ create_sc_sidecar) to distinguish them from similarly named tools elsewhere.
 
 The 14 domains:
 
-  Databases              connect Snowflake, OLTP, and Databricks data sources;
-                         also get_service_users for Snowflake keypair auth
+  Databases              connect Snowflake and Databricks data sources (OLTP
+                         repositories connect through the sidecar tools);
+                         also get_service_users for Snowflake
   Tags                   connect Snowflake tags and Databricks governed tags
                          to ALTR for masking
   Policies & Rules       masking policies and per-role masking levels;
