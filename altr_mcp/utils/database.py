@@ -27,7 +27,11 @@ async def list_databases(auth, params: dict | None = None) -> dict:
             return {"success": False, "message": "The API didn't return a data source list."}
         batch = data["databases"] or []
         rows.extend(batch)
-        if not batch or len(rows) >= (data.get("count") or 0):
+        try:
+            total = int(data.get("count") or 0)
+        except (TypeError, ValueError):
+            total = 0
+        if not batch or len(rows) >= total:
             return {"data": {"databases": rows, "count": len(rows)}}
 
 
@@ -39,6 +43,7 @@ async def list_service_users(auth) -> dict:
     url = f"{get_settings().service_user_base_url}/v1/services/snowflake/users"
     users: list = []
     params: dict = {}
+    seen: set = set()
     while True:
         page = await api.request("GET", url, auth, params)
         if page.get("success") is False:
@@ -50,9 +55,10 @@ async def list_service_users(auth) -> dict:
         cursor = page.get("contiguous_id")
         if not cursor:
             return {"users": users}
-        if cursor == params.get("contiguous_id"):
+        if cursor in seen:
             return {"success": False,
-                    "message": "The API returned the paging cursor it was just sent."}
+                    "message": "The API returned a paging cursor it had already sent."}
+        seen.add(cursor)
         params["contiguous_id"] = cursor
 
 

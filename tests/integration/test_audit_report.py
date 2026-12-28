@@ -185,16 +185,17 @@ async def test_create_snowflake_scopes_by_database_id(
 async def test_create_finds_a_database_on_a_later_page(
         httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(method="GET", url=DATABASES, json={
-        "data": {"databases": [{"id": n} for n in range(100)], "count": 101},
+        "data": {"databases": [{"id": n} for n in range(50)], "count": 51},
         "success": True})
     httpx_mock.add_response(method="GET", url=DATABASES, json={
-        "data": {"databases": [{"id": 500}], "count": 101}, "success": True})
+        "data": {"databases": [{"id": 500}], "count": 51}, "success": True})
     httpx_mock.add_response(method="POST", json={"definition_id": DEF_ID})
     fn = await get_tool(mcp, "create_report_definition")
     await fn(**_create_args(integration_type="snowflake", database_ids=[500]))
     urls = [str(r.url) for r in httpx_mock.get_requests() if r.method == "GET"]
-    assert "offset=100" in urls[1]
-    assert all("sortBy=friendlyDatabaseName" in u and "orderBy=asc" in u for u in urls)
+    assert "offset=50" in urls[1]
+    # The API refuses a limit over 50.
+    assert all("limit=50" in u and "sortBy=id" in u and "orderBy=asc" in u for u in urls)
 
 
 async def test_create_unscoped_snowflake_warns(

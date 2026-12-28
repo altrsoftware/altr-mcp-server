@@ -27,23 +27,17 @@ def _failure(response: dict) -> str:
 
 async def _connection(database_id: int, database_type: str) -> dict:
     """The data source record, checked to be of the expected type."""
-    auth, offset = get_settings().auth, 0
-    while True:
-        response = await databases._get_databases({"offset": offset}, auth)
-        if _failed(response):
-            raise ValueError(f"Could not list data sources: {_failure(response)}")
-        page = response.get("data") or {}
-        rows = page.get("databases") or []
-        for row in rows:
-            if row.get("id") == database_id:
-                if row.get("databaseType") != database_type:
-                    raise ValueError(
-                        f"Data source {database_id} is a {row.get('databaseType')} "
-                        f"connection, not {database_type}.")
-                return row
-        offset += len(rows)
-        if not rows or offset >= (page.get("count") or 0):
-            raise ValueError(f"No data source with ID {database_id}.")
+    response = await databases.list_databases(get_settings().auth)
+    if _failed(response):
+        raise ValueError(f"Could not list data sources: {_failure(response)}")
+    for row in response["data"]["databases"]:
+        if row.get("id") == database_id:
+            if row.get("databaseType") != database_type:
+                raise ValueError(
+                    f"Data source {database_id} is a {row.get('databaseType')} "
+                    f"connection, not {database_type}.")
+            return row
+    raise ValueError(f"No data source with ID {database_id}.")
 
 
 async def _repo_type(repo_name: str) -> str:

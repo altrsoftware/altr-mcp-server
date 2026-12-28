@@ -157,7 +157,19 @@ async def test_get_service_users_refuses_a_repeated_cursor(
     httpx_mock.add_response(url=f"{SU}?contiguous_id=c1",
                             json={"users": [_user(2)], "contiguous_id": "c1"})
     fn = await get_tool(mcp, "get_service_users")
-    with pytest.raises(ToolError, match="paging cursor it was just sent"):
+    with pytest.raises(ToolError, match="paging cursor it had already sent"):
+        await fn()
+
+
+async def test_get_service_users_refuses_a_cursor_cycle(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=SU, json={"users": [], "contiguous_id": "c1"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c1",
+                            json={"users": [], "contiguous_id": "c2"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c2",
+                            json={"users": [], "contiguous_id": "c1"})
+    fn = await get_tool(mcp, "get_service_users")
+    with pytest.raises(ToolError, match="paging cursor it had already sent"):
         await fn()
 
 
