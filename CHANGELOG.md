@@ -75,8 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `get_databases` returned only the first 50 data sources, and
   `get_service_users` only the first page of service users. Both read
-  every page now, so `get_database_id` also finds a data source past the
-  first 50.
+  every page now. `get_database_id` could miss a data source when more
+  than 50 names contained the one asked for, and no longer does.
 - `create_report_definition` and `update_report_definition` scoped by
   `database_ids` asked for 100 data sources a page, which the API refuses
   (it allows 50), so the call failed. They read the list 50 at a time now.
