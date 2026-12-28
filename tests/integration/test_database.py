@@ -75,6 +75,25 @@ async def test_get_databases_stops_on_a_short_listing(httpx_mock: HTTPXMock, tes
     assert result["data"]["count"] == 3
 
 
+@pytest.mark.parametrize("count", ["n/a", None])
+async def test_get_databases_refuses_a_listing_without_a_count(
+        httpx_mock: HTTPXMock, test_env, mcp, count):
+    """Without a count, a partial list would look complete."""
+    _list_page(httpx_mock, _rows(1, 50), count)
+    fn = await get_tool(mcp, "get_databases")
+    with pytest.raises(ToolError, match="didn't return a data source count"):
+        await fn()
+
+
+async def test_get_databases_reads_a_count_sent_as_text(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _list_page(httpx_mock, _rows(1, 50), "51")
+    _list_page(httpx_mock, _rows(51, 1), "51", offset=50)
+    fn = await get_tool(mcp, "get_databases")
+    result = await fn()
+    assert result["data"]["count"] == 51
+
+
 async def test_get_databases_raises_the_api_reason(httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(status_code=403, json={"message": "Forbidden"})
     fn = await get_tool(mcp, "get_databases")

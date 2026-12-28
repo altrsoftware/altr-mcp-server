@@ -28,9 +28,10 @@ async def list_databases(auth, params: dict | None = None) -> dict:
         batch = data["databases"] or []
         rows.extend(batch)
         try:
-            total = int(data.get("count") or 0)
+            total = int(data.get("count"))
         except (TypeError, ValueError):
-            total = 0
+            return {"success": False,
+                    "message": "The API didn't return a data source count."}
         if not batch or len(rows) >= total:
             return {"data": {"databases": rows, "count": len(rows)}}
 
