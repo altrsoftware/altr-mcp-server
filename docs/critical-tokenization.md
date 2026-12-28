@@ -25,8 +25,8 @@ All four tools accept a `dict[str, str]` where keys are user-defined identifiers
 
 | Service | Token format | Max values per call | Max value size |
 |---------|-------------|---------------------|----------------|
-| Vault | `vaultn_` / `vaultd_` and 64 characters (71) | 1024 | 128 bytes in UTF-8 |
-| Critical | `token_` and 64 letters and digits (70) | 1024 | 128 characters |
+| Vault | `vaultn_` / `vaultd_` and 64 characters (71) | 1024 | 1 to 128 bytes in UTF-8 (tokenize only) |
+| Critical | `token_` and 64 letters and digits (70) | 1024 | 1 to 128 characters |
 
 ## Tool Details
 

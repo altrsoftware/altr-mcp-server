@@ -1,4 +1,6 @@
 """Helpers shared by the vault and critical tokenization tools."""
+from typing import Literal
+
 from altr_mcp.utils.results import failure
 
 # Both APIs take 1 to 1024 values a call and refuse the whole batch otherwise.
@@ -6,7 +8,8 @@ MAX_VALUES = 1024
 MAX_VALUE_SIZE = 128
 
 
-def check_values(values: dict[str, str], *, size: str | None = None) -> None:
+def check_values(values: dict[str, str], *,
+                 size: Literal["bytes", "characters"] | None = None) -> None:
     """Refuse a batch the API would reject, naming keys but never values.
 
     size: "bytes" (vault: UTF-8 bytes) or "characters" (critical) to check
@@ -15,13 +18,16 @@ def check_values(values: dict[str, str], *, size: str | None = None) -> None:
     if not 1 <= len(values) <= MAX_VALUES:
         raise ValueError(
             f"Pass 1 to {MAX_VALUES} values a call; got {len(values)}.")
-    if size is None:
-        return
     for key, value in values.items():
-        # surrogatepass counts a lone surrogate as 3 bytes, as the API does,
-        # instead of raising an error that quotes it.
-        length = (len(value.encode("utf-8", "surrogatepass")) if size == "bytes"
-                  else len(value))
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError:
+            # The request body couldn't be encoded either, and that error
+            # quotes the character.
+            raise ValueError(f"The value for {key!r} is not valid Unicode.") from None
+        if size is None:
+            continue
+        length = len(encoded) if size == "bytes" else len(value)
         if length == 0:
             raise ValueError(f"The value for {key!r} is empty.")
         if length > MAX_VALUE_SIZE:

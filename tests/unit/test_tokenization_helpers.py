@@ -89,10 +89,11 @@ def test_check_values_accepts_the_limits():
     check_values({"a": ""})
 
 
-def test_check_values_counts_a_lone_surrogate_without_quoting_it():
+@pytest.mark.parametrize("size", [None, "bytes", "characters"])
+def test_check_values_refuses_a_lone_surrogate_without_quoting_it(size):
     with pytest.raises(ValueError) as error:
-        check_values({"ssn": "\ud800" * 43}, size="bytes")
-    assert str(error.value) == "The value for 'ssn' is 129 bytes; the limit is 128."
+        check_values({"ssn": "ab\ud800"}, size=size)
+    assert str(error.value) == "The value for 'ssn' is not valid Unicode."
 
 
 @pytest.mark.parametrize("values, size, message", [

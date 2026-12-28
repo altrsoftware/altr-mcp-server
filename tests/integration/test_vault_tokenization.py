@@ -235,25 +235,23 @@ def _arg(tool):
         or "partial" in tool else "tokens"
 
 
-@pytest.mark.parametrize("tool", ['vault_tokenize'])
-async def test_vault_refuses_a_value_over_the_limit_before_calling(
-        httpx_mock: HTTPXMock, test_env, mcp, tool):
+async def test_vault_tokenize_refuses_a_value_over_the_limit_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp):
     """The API refuses the whole batch; the tool names the key, not the value."""
-    fn = await get_tool(mcp, tool)
+    fn = await get_tool(mcp, "vault_tokenize")
     with pytest.raises(ToolError) as error:
-        await fn(**{_arg(tool): {"ssn": "secret" + "é" * 62, "zip": "12345"}})
+        await fn(values={"ssn": "secret" + "é" * 62, "zip": "12345"})
     message = json.loads(str(error.value))["error"]
     assert message.endswith("The value for 'ssn' is 130 bytes; the limit is 128.")
     assert "secret" not in message
     assert httpx_mock.get_requests() == []
 
 
-@pytest.mark.parametrize("tool", ['vault_tokenize'])
-async def test_vault_refuses_an_empty_value_before_calling(
-        httpx_mock: HTTPXMock, test_env, mcp, tool):
-    fn = await get_tool(mcp, tool)
+async def test_vault_tokenize_refuses_an_empty_value_before_calling(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    fn = await get_tool(mcp, "vault_tokenize")
     with pytest.raises(ToolError, match="The value for 'ssn' is empty."):
-        await fn(**{_arg(tool): {"ssn": ""}})
+        await fn(values={"ssn": ""})
     assert httpx_mock.get_requests() == []
 
 
@@ -283,3 +281,13 @@ async def test_vault_partial_detokenize_passes_an_empty_value_through(
     fn = await get_tool(mcp, "vault_partial_detokenize")
     result = await fn(values={"note": ""})
     assert result["data"] == {"note": ""}
+
+
+@pytest.mark.parametrize("tool", TOOLS[1:])
+async def test_vault_reads_and_deletes_send_values_of_any_size(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    """Only tokenize values are limited in size."""
+    httpx_mock.add_response(json=_ok({"field000": "", "field001": "y"}))
+    fn = await get_tool(mcp, tool)
+    await fn(**{_arg(tool): {"a": "", "b": "x" * 200}})
+    assert len(httpx_mock.get_requests()) == 1

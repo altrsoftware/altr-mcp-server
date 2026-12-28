@@ -295,3 +295,15 @@ async def test_critical_refuses_a_batch_outside_1_to_1024_values_before_calling(
     with pytest.raises(ToolError, match="got 0."):
         await fn(**{_arg(tool): {}})
     assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_critical_sends_128_characters_on_every_tool(
+        httpx_mock: HTTPXMock, test_env, mcp, tool):
+    """The limit counts characters, not bytes: 128 "é" are 256 bytes."""
+    body = ({"unprocessed": [], "success": True} if tool == "critical_delete_tokens"
+            else _ok({"field000": "tok"}))
+    httpx_mock.add_response(json=body)
+    fn = await get_tool(mcp, tool)
+    await fn(**{_arg(tool): {"ssn": "é" * 128}})
+    assert len(httpx_mock.get_requests()) == 1
