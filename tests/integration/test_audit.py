@@ -444,7 +444,7 @@ SYSTEM_TOOLS = [
 @pytest.mark.parametrize("tool,args,key", RESULT_TOOLS)
 async def test_a_running_search_has_no_audit_list(
         httpx_mock: HTTPXMock, test_env, mcp, tool, args, key, rows):
-    """The API's 202 body looks the same as an empty result."""
+    """The API's 202 body has no audits, like an empty result."""
     httpx_mock.add_response(status_code=202, json={key: rows})
     fn = await get_tool(mcp, tool)
     assert (await fn(**args))["data"] == {"status": "running"}
@@ -494,12 +494,26 @@ async def test_the_search_uuid_is_url_encoded(
 
 # ── error path ──────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("tool,args", [
-    ("search_audits", {}), ("search_query_audits", {}),
-    *[t[:2] for t in RESULT_TOOLS], *SYSTEM_TOOLS])
-async def test_a_failed_call_raises_the_api_reason(
+SEARCH_TOOLS = [("search_audits", {}), ("search_query_audits", {})]
+
+
+@pytest.mark.parametrize("tool,args", SEARCH_TOOLS)
+async def test_a_search_without_a_search_uuid_is_refused(
         httpx_mock: HTTPXMock, test_env, mcp, tool, args):
-    httpx_mock.add_response(status_code=400, json={"message": "limit is too big"})
+    httpx_mock.add_response(text="<html>sign in</html>")
+    fn = await get_tool(mcp, tool)
+    with pytest.raises((ToolError, ValueError), match="didn't return a search_uuid"):
+        await fn(**args)
+
+
+@pytest.mark.parametrize("tool,args,body", [
+    *[(*t[:2], {"error": "limit is too big"}) for t in SEARCH_TOOLS + RESULT_TOOLS],
+    *[(*t, {"success": False, "data": {"message": "limit is too big"}})
+      for t in SYSTEM_TOOLS]])
+async def test_a_failed_call_raises_the_api_reason(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, body):
+    """Each API sends its reason under a different key."""
+    httpx_mock.add_response(status_code=400, json=body)
     fn = await get_tool(mcp, tool)
     with pytest.raises((ToolError, ValueError), match="HTTP 400: limit is too big"):
         await fn(**args)

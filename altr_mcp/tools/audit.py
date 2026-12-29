@@ -42,17 +42,24 @@ def _filter_value(value):
 
 def _checked(response, action: str):
     """The response, or a raise with the API's reason when the call failed."""
-    reason = failure(response)
+    reason = failure(response, read_error=True)
     if reason is not None:
         raise ValueError(f"{action} failed: {reason}")
+    return response
+
+
+def _started(response, action: str) -> dict:
+    """The response to a search, or a raise when it has no search_uuid."""
+    if not _checked(response, action).get("search_uuid"):
+        raise ValueError(f"{action} failed: the API didn't return a search_uuid.")
     return response
 
 
 def _results(response, action: str, rows: str, nested: bool = False) -> dict:
     """The response with a status, so a running search can't pass for an empty one.
 
-    The API answers 202 with an empty audit list while a search runs. rows is
-    the list's key; nested means it sits inside the body's `data`.
+    The API answers 202 with a null audit list while a search runs. rows is the
+    list's key; nested means it sits inside the body's `data`.
     """
     body = dict(_checked(response, action))
     if body.pop("status_code", None) == 202:
@@ -189,7 +196,7 @@ def register(mcp: FastMCP) -> None:
         body = _filter_body(filter_tree, timezone)
 
         response = await audit.search_audits(settings.auth, params, body)
-        data = _checked(response, "The audit search")
+        data = _started(response, "The audit search")
         return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -404,7 +411,7 @@ def register(mcp: FastMCP) -> None:
         body = _filter_body(filter_tree, timezone)
 
         response = await audit.search_query_audits(settings.auth, params, body)
-        data = _checked(response, "The query audit search")
+        data = _started(response, "The query audit search")
         return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

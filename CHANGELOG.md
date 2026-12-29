@@ -23,8 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does, and revokes the decision recorded at exactly the given scope.
   Migration: pass the database of the decision to revoke.
 - **Breaking:** the six audit tools raise the API's error instead of
-  returning it inside a `success: true` result. Migration: handle the tool
-  error (MCP `isError`) where you checked `data.success`.
+  returning it inside a `success: true` result, and `get_audit_results` and
+  `get_query_audit_results` leave out `audits` / `query_audits` while the
+  search runs. Migration: handle the tool error (MCP `isError`) where you
+  checked `data.success`, and check `data.status` before reading the list.
 - **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
   `contiguous_id`. The API ignores them and returns the whole collection.
   Migration: drop them.
@@ -72,8 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `list_classifier_tags` describe `prefix` as the API applies it: a match
   anywhere in the name, ignoring case.
 - An audit search that was still running looked like one that found
-  nothing: `get_audit_results` and `get_query_audit_results` returned an
-  empty list for both. They, `search_system_audits` and
+  nothing: `get_audit_results` and `get_query_audit_results` returned no
+  audits for both, with nothing to say which. They, `search_system_audits` and
   `get_system_audit_results` now return `status`, "running" or "complete",
   and a running search has no audit list.
 - `search_audits` and `search_query_audits` trim spaces around filter

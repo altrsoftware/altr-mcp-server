@@ -6,11 +6,12 @@ def _text(message):
     return "; ".join(map(str, message)) if isinstance(message, list) else message
 
 
-def failure(response) -> str | None:
+def failure(response, read_error: bool = False) -> str | None:
     """The upstream's reason when a call failed, else None.
 
     Error bodies carry the reason as `data.message` (tokenization) or
     `message` (key management); a list of messages is joined with "; ".
+    read_error=True also reads a text `error`, where the audit APIs put it.
     """
     if not isinstance(response, dict) or response.get("success") is not False:
         return None
@@ -34,6 +35,8 @@ def failure(response) -> str | None:
         # A JSON body without a message isn't quoted: it may echo request values.
         try:
             message = (parsed.get("data") or {}).get("message") or parsed.get("message")
+            if read_error and not message and isinstance(parsed.get("error"), str):
+                message = parsed["error"]
         except AttributeError:
             message = None
     message = _text(message)
