@@ -18,7 +18,11 @@ Search and retrieve audit logs from ALTR. Covers three audit types: sidecar quer
 All audit searches are asynchronous:
 1. Call a `search_*` tool to start the search -- returns a token or UUID
 2. Call the corresponding `get_*_results` tool to retrieve results
-3. If the response is 202, the search is still processing -- retry after a short wait
+3. Check `data.status`. `"running"` means the search hasn't finished and there are no results yet: call again in a few seconds. `"complete"` means the results are final, so an empty list means nothing matched
+
+`search_system_audits` waits briefly for its query and returns the same `status`, so its first response may already hold the results.
+
+A failed call raises a tool error with the API's reason. In `search_audits` and `search_query_audits`, spaces around a filter value are trimmed and a blank value is ignored, except in `statement_text_contains`, where spaces are part of the text to match.
 
 ## Tool Details
 
@@ -28,7 +32,7 @@ Search sidecar query audits with filters. Triggers an async search and returns a
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `limit` | int | no | Max results (default 10000, max 100000) |
+| `limit` | int | no | Max results (default 10000, max 10000) |
 | `offset` | int | no | Skip this many results |
 | `from_date_time` | str | no | RFC3339 UTC start time (e.g. `"2025-01-01T00:00:00Z"`). Defaults to 24 hours ago |
 | `to_date_time` | str | no | RFC3339 UTC end time. Defaults to now |
@@ -53,7 +57,7 @@ Search sidecar query audits with filters. Triggers an async search and returns a
 
 ### get_audit_results
 
-Get results from a previously triggered sidecar audit search. A 202 response means the search is still processing.
+Get results from a previously triggered sidecar audit search. `status` is `"running"` until the search finishes.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -69,7 +73,7 @@ Search Snowflake query audits (tag and column masking). Triggers an async search
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `limit` | int | no | Max results (default 10000, max 100000) |
+| `limit` | int | no | Max results (default 10000, max 10000) |
 | `offset` | int | no | Skip this many results |
 | `from_date_time` | str | no | RFC3339 UTC start time. Defaults to 24 hours ago |
 | `to_date_time` | str | no | RFC3339 UTC end time. Defaults to now |
@@ -84,14 +88,14 @@ Search Snowflake query audits (tag and column masking). Triggers an async search
 | `policy_column_name` | str | no | Filter by column name (case-insensitive) |
 | `order_by` | str | no | `"asc"` or `"desc"` (default `"desc"`) |
 | `sort_by` | str | no | `"event_time"` or `"rows_accessed"` (default `"event_time"`) |
-| `filter_tree` | dict or str | no | A filter tree in the same format as `create_dam_rule`'s `filter_tree` (see [DAM Alerting](dam-alerting.md)), ANDed with the other filters. Sent as the request body; omitted, no body is sent |
+| `filter_tree` | dict or str | no | A filter tree in the same format as `create_dam_rule`'s `filter_tree` (see [DAM Alerting](dam-alerting.md)), ANDed with the other filters. Accepts only the dimensions `user`, `database`, `schema`, `table`, `column`, `statement_type`, `statement_text`, `event_name`, `time_of_day` and `snowflake_role`. Sent as the request body; omitted, no body is sent |
 | `timezone` | str | no | IANA timezone for `time_of_day` leaves. Required when `filter_tree` has one, refused otherwise |
 
 ---
 
 ### get_query_audit_results
 
-Get results from a previously triggered query audit search. A 202 response means the search is still processing. For sidecar audit results, use `get_audit_results` instead.
+Get results from a previously triggered query audit search. `status` is `"running"` until the search finishes. For sidecar audit results, use `get_audit_results` instead.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -103,11 +107,13 @@ Get results from a previously triggered query audit search. A 202 response means
 
 ### search_system_audits
 
-Search ALTR platform system audits. Starts an async query against system audit logs. If `wait` is set, the API may return results directly (200) or a token for later retrieval (202). The time range may be at most one week.
+Search ALTR platform system audits. Waits up to `wait` milliseconds for the query. `status` `"complete"` means the results are in this response; `"running"` means to pass the token to `get_system_audit_results`. The time range may be at most one week.
+
+When `moreData` is true, get the next page by searching again with `offset` raised by `limit`. Set `from_date_time` and `to_date_time` when paging, since the defaults move with the current time.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `category` | str | yes | Audit category: `"API Keys"`, `"Locks"`, `"Data"`, `"Administrators"`, `"Thresholds"`, `"Anomalies"`, `"Applications"`, `"User Groups"`, `"Data Sources"`, `"Row Access Policy"`, `"Unified Access Policy"`, `"Access Requests"`, `"Access Management Policy"`, `"Impersonation Policy"`, `"Access Tokens"`, `"Repo Config"`, `"Agent Config"`, `"Audit Report"`, `"DAM Alerting"`, `"Notification Integration"`, `"ALTR Shield"`, `"AI Assistant"`, `"Service User"`, `"Classification"`, `"Auto Tagging"` |
+| `category` | str | yes | Audit category: `"API Keys"`, `"Locks"`, `"Data"`, `"Administrators"`, `"Thresholds"`, `"Anomalies"`, `"Applications"`, `"User Groups"`, `"Data Sources"`, `"Row Access Policy"`, `"Unified Access Policy"`, `"Access Requests"`, `"Access Management Policy"`, `"Impersonation Policy"`, `"Access Tokens"`, `"Repo Config"`, `"Agent Config"`, `"Audit Report"`, `"DAM Alerting"`, `"Notification Integration"`, `"ALTR Shield"`, `"AI Assistant"`, `"Service User"`, `"Classification"`, `"Auto Tagging"`, `"Key Management"` |
 | `limit` | int | no | Max results (1-100, default 50) |
 | `offset` | int | no | Results to skip (default 0) |
 | `wait` | int | no | Milliseconds to wait for results (-1 to 1000, default 100). Set to -1 to return immediately with token |
@@ -118,8 +124,8 @@ Search ALTR platform system audits. Starts an async query against system audit l
 
 ### get_system_audit_results
 
-Get results from a system audit query. If the response has `moreData: true`, use the new token to fetch the next page.
+Get results from a system audit query. `status` is `"running"` until the query finishes: call again with the same token. The token always returns the same page; for the next one, call `search_system_audits` with a higher `offset`.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `token` | str | yes | Token from `search_system_audits` or a prior call's response |
+| `token` | str | yes | Token from `search_system_audits`, valid for one hour |

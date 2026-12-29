@@ -186,13 +186,16 @@ def _log_retry_attempt(retry_state):
 async def request(
         method: str, url: str, auth, params: dict,
         data=None, headers: dict | None = None,
-        retry_429: bool = True, retry: bool = True) -> dict:
+        retry_429: bool = True, retry: bool = True,
+        with_status: bool = False) -> dict:
     """
     Generic HTTP helper with automatic retry on transient errors.
     Retries on 429 and 5xx status codes with exponential backoff + jitter.
     Honors Retry-After when present, bounded by MAX_RETRY_AFTER.
     retry_429=False returns a 429 at once, for a cooldown longer than any retry.
     retry=False sends once, for a call that is not safe to repeat.
+    with_status=True adds status_code to a JSON object body, for a call
+    where a 202 means something different from a 200.
     """
     settings = get_settings()
     params = dict(params or {})
@@ -250,6 +253,9 @@ async def request(
                 "status_code": response.status_code,
                 "raw": response.text,
             }
+
+        if with_status and isinstance(body, dict):
+            return {**body, "status_code": response.status_code}
 
         # Return dict as-is, wrap other types
         return body if isinstance(body, dict) else {

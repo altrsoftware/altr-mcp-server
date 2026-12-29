@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `revoke_job_decisions` requires `database`, as the API
   does, and revokes the decision recorded at exactly the given scope.
   Migration: pass the database of the decision to revoke.
+- **Breaking:** the six audit tools raise the API's error instead of
+  returning it inside a `success: true` result. Migration: handle the tool
+  error (MCP `isError`) where you checked `data.success`.
 - **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
   `contiguous_id`. The API ignores them and returns the whole collection.
   Migration: drop them.
@@ -68,6 +71,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `get_classifiers`, `get_collection_classifiers` and
   `list_classifier_tags` describe `prefix` as the API applies it: a match
   anywhere in the name, ignoring case.
+- An audit search that was still running looked like one that found
+  nothing: `get_audit_results` and `get_query_audit_results` returned an
+  empty list for both. They, `search_system_audits` and
+  `get_system_audit_results` now return `status`, "running" or "complete",
+  and a running search has no audit list.
+- `search_audits` and `search_query_audits` trim spaces around filter
+  values, as the console does. A padded value matched nothing.
+- The audit tools' descriptions gave a search limit of 100,000 (the API
+  allows 10,000), said a system-audit token fetches the next page (use
+  `offset`), left out the "Key Management" category, and listed filter
+  dimensions that query audits refuse.
 - `create_databricks_database` failed on every call: it never sent the
   service principal the API requires.
 - Changing only the role or warehouse of a Snowflake data source failed:

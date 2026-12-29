@@ -4,6 +4,7 @@ from altr_mcp.utils.logging import log_tool
 from altr_mcp.settings import get_settings
 from altr_mcp.utils import audit
 from altr_mcp.utils.filter_tree import parse_filter_tree, uses_dimension
+from altr_mcp.utils.results import failure
 
 
 def _filter_body(filter_tree, timezone) -> dict | None:
@@ -25,6 +26,44 @@ def _filter_body(filter_tree, timezone) -> dict | None:
     if timezone:
         body["timezone"] = timezone
     return body
+
+
+def _filter_value(value):
+    """A search filter trimmed as the console does, or None when blank.
+
+    The API compares these exactly, so a padded value matches nothing.
+    """
+    if isinstance(value, list):
+        return [v for v in map(_filter_value, value) if v is not None] or None
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
+def _checked(response, action: str):
+    """The response, or a raise with the API's reason when the call failed."""
+    reason = failure(response)
+    if reason is not None:
+        raise ValueError(f"{action} failed: {reason}")
+    return response
+
+
+def _results(response, action: str, rows: str, nested: bool = False) -> dict:
+    """The response with a status, so a running search can't pass for an empty one.
+
+    The API answers 202 with an empty audit list while a search runs. rows is
+    the list's key; nested means it sits inside the body's `data`.
+    """
+    body = dict(_checked(response, action))
+    if body.pop("status_code", None) == 202:
+        if not nested:
+            body.pop(rows, None)
+        return {"status": "running", **body}
+    holder = body.get("data") if nested else body
+    if not isinstance(holder, dict) or rows not in holder:
+        # Such as a gateway's HTML page with a 200.
+        raise ValueError(f"{action} failed: the API didn't return an audit list.")
+    return {"status": "complete", **body}
 
 
 def register(mcp: FastMCP) -> None:
@@ -56,10 +95,11 @@ def register(mcp: FastMCP) -> None:
 
         Triggers an async search and returns a search_uuid (valid 30 days).
         Use `get_audit_results` with the search_uuid to retrieve results.
-        All filters are combined with AND logic.
+        All filters are combined with AND logic. Spaces around a filter value
+        are trimmed, and a blank value is ignored.
 
         Args:
-            limit: Max results (default 10000, max 100000).
+            limit: Max results (default 10000, max 10000).
             offset: Skip this many results.
             from_date_time: RFC3339 UTC start time
                 (e.g. "2025-01-01T00:00:00Z"). Defaults to 24h ago.
@@ -111,8 +151,6 @@ def register(mcp: FastMCP) -> None:
                 time_of_day leaf, and refused otherwise.
         """
         def _as_list(val):
-            if val is None:
-                return None
             return val if isinstance(val, list) else [val]
 
         settings = get_settings()
@@ -125,38 +163,34 @@ def register(mcp: FastMCP) -> None:
             params["from_date_time"] = from_date_time
         if to_date_time is not None:
             params["to_date_time"] = to_date_time
-        if consuming_user is not None:
-            params["consuming_user"] = _as_list(consuming_user)
-        if consuming_user_email is not None:
-            params["consuming_user_email"] = _as_list(consuming_user_email)
-        if query_id is not None:
-            params["query_id"] = _as_list(query_id)
-        if sidecar_id is not None:
-            params["sidecar_id"] = _as_list(sidecar_id)
-        if sidecar_instance_id is not None:
-            params["sidecar_instance_id"] = _as_list(sidecar_instance_id)
-        if table_name is not None:
-            params["table_name"] = _as_list(table_name)
-        if schema_name is not None:
-            params["schema_name"] = _as_list(schema_name)
-        if database_name is not None:
-            params["database_name"] = _as_list(database_name)
-        if column_name is not None:
-            params["column_name"] = _as_list(column_name)
-        if statement_type is not None:
-            params["statement_type"] = _as_list(statement_type)
+        for name, value in {
+            "consuming_user": consuming_user,
+            "consuming_user_email": consuming_user_email,
+            "query_id": query_id,
+            "sidecar_id": sidecar_id,
+            "sidecar_instance_id": sidecar_instance_id,
+            "table_name": table_name,
+            "schema_name": schema_name,
+            "database_name": database_name,
+            "column_name": column_name,
+            "statement_type": statement_type,
+            "repo_name": repo_name,
+        }.items():
+            value = _filter_value(value)
+            if value is not None:
+                params[name] = _as_list(value)
+        # Not trimmed: spaces count in a substring match, such as " FROM ".
         if statement_text_contains is not None:
             params["statement_text_contains"] = statement_text_contains
         if order_by is not None:
             params["order_by"] = order_by
         if sort_by is not None:
             params["sort_by"] = sort_by
-        if repo_name is not None:
-            params["repo_name"] = _as_list(repo_name)
         body = _filter_body(filter_tree, timezone)
 
         response = await audit.search_audits(settings.auth, params, body)
-        return {"success": True, "data": response, "error": None}
+        data = _checked(response, "The audit search")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -167,8 +201,9 @@ def register(mcp: FastMCP) -> None:
             ) -> dict:
         """Get results from a previously triggered audit search.
 
-        Results may not be immediately available — a 202 response means
-        the search is still processing. Retry after a short wait.
+        `status` is "running" while the search is still going: there are no
+        results yet, so wait a few seconds and call again. Only "complete"
+        with an empty list means nothing matched.
 
         Args:
             search_uuid: UUID returned by `search_audits`.
@@ -184,7 +219,8 @@ def register(mcp: FastMCP) -> None:
 
         response = await audit.get_audit_results(
                 settings.auth, search_uuid, params)
-        return {"success": True, "data": response, "error": None}
+        data = _results(response, "Reading the audit results", "audits")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool()
     @log_tool
@@ -198,12 +234,15 @@ def register(mcp: FastMCP) -> None:
             ) -> dict:
         """Search ALTR platform system audits.
 
-        Starts an async query against system audit logs. Returns a token
-        to retrieve results with `get_system_audit_results`. If `wait`
-        is set, the API may return results directly (200) or a token
-        for later retrieval (202).
+        Starts a query against system audit logs and waits up to `wait`
+        milliseconds for it. `status` "complete" means the results are in
+        this response. "running" means there are none yet: pass the token
+        to `get_system_audit_results` after a few seconds.
 
-        The `from` and `to` time range may be at most one week.
+        The time range may be at most one week. When `moreData` is true,
+        get the next page by searching again with `offset` raised by
+        `limit`. Set from_date_time and to_date_time when paging, since the
+        defaults move with the current time and would shift the pages.
 
         Args:
             category: Audit category. Values: "API Keys", "Locks",
@@ -214,7 +253,8 @@ def register(mcp: FastMCP) -> None:
                 "Impersonation Policy", "Access Tokens", "Repo Config",
                 "Agent Config", "Audit Report", "DAM Alerting",
                 "Notification Integration", "ALTR Shield", "AI Assistant",
-                "Service User", "Classification", "Auto Tagging".
+                "Service User", "Classification", "Auto Tagging",
+                "Key Management".
             limit: Max results (1-100, default 50).
             offset: Results to skip (default 0).
             wait: Milliseconds to wait for results (-1 to 1000,
@@ -236,23 +276,28 @@ def register(mcp: FastMCP) -> None:
             params["to"] = to_date_time
 
         response = await audit.search_system_audits(settings.auth, params)
-        return {"success": True, "data": response, "error": None}
+        data = _results(
+                response, "The system audit search", "data", nested=True)
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
     async def get_system_audit_results(token: str) -> dict:
         """Get results from a system audit query.
 
-        Use the token returned by `search_system_audits`. If the response
-        has `moreData: true`, use the new token to fetch the next page.
+        `status` is "running" while the query is still going: there are no
+        results yet, so wait a few seconds and call again with the same
+        token. The token always returns the same page. When `moreData` is
+        true, call `search_system_audits` with a higher `offset`.
 
         Args:
-            token: Token from `search_system_audits` or a prior call's
-                response.
+            token: Token from `search_system_audits`, valid for one hour.
         """
         settings = get_settings()
         response = await audit.get_system_audit_results(settings.auth, token)
-        return {"success": True, "data": response, "error": None}
+        data = _results(
+                response, "Reading the system audit results", "data", nested=True)
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool()
     @log_tool
@@ -279,13 +324,14 @@ def register(mcp: FastMCP) -> None:
 
         Triggers an async search and returns a search_uuid (valid 30 days).
         Use `get_query_audit_results` with the search_uuid to retrieve
-        results. All filters are combined with AND logic.
+        results. All filters are combined with AND logic. Spaces around a
+        filter value are trimmed, and a blank value is ignored.
 
         Use this for Snowflake tag-based or column-based masking audits.
         For sidecar proxy audits, use `search_audits` instead.
 
         Args:
-            limit: Max results (default 10000, max 100000).
+            limit: Max results (default 10000, max 10000).
             offset: Skip this many results.
             from_date_time: RFC3339 UTC start time
                 (e.g. "2025-01-01T00:00:00Z"). Defaults to 24h ago.
@@ -320,11 +366,9 @@ def register(mcp: FastMCP) -> None:
                 {"start": "HH:MM", "end": "HH:MM"} on time_of_day;
                 key_exists takes "string_value" (the key) and key_eq takes
                 "key_eq": {"key", "value"}, on map dimensions; exists takes
-                no value. Dimensions include user, database, schema,
-                table, column, statement_type, statement_text, event_name
-                and time_of_day; `create_dam_rule` lists them all, but query
-                audits don't accept the execution_*, native_statement_type,
-                oltp_duration_ms, oltp_rows_* or attributes dimensions.
+                no value. Query audits accept only these dimensions: user,
+                database, schema, table, column, statement_type,
+                statement_text, event_name, time_of_day and snowflake_role.
             timezone: IANA timezone for time_of_day leaves, e.g.
                 "America/New_York". Required when filter_tree has a
                 time_of_day leaf, and refused otherwise.
@@ -339,24 +383,20 @@ def register(mcp: FastMCP) -> None:
             params["from_date_time"] = from_date_time
         if to_date_time is not None:
             params["to_date_time"] = to_date_time
-        if executing_role is not None:
-            params["executing_role"] = executing_role
-        if executing_user is not None:
-            params["executing_user"] = executing_user
-        if query_id is not None:
-            params["query_id"] = query_id
-        if policy_tag_name is not None:
-            params["policy_tag_name"] = policy_tag_name
-        if policy_tag_value is not None:
-            params["policy_tag_value"] = policy_tag_value
-        if policy_column_database_name is not None:
-            params["policy_column_database_name"] = policy_column_database_name
-        if policy_column_schema_name is not None:
-            params["policy_column_schema_name"] = policy_column_schema_name
-        if policy_column_table_name is not None:
-            params["policy_column_table_name"] = policy_column_table_name
-        if policy_column_name is not None:
-            params["policy_column_name"] = policy_column_name
+        for name, value in {
+            "executing_role": executing_role,
+            "executing_user": executing_user,
+            "query_id": query_id,
+            "policy_tag_name": policy_tag_name,
+            "policy_tag_value": policy_tag_value,
+            "policy_column_database_name": policy_column_database_name,
+            "policy_column_schema_name": policy_column_schema_name,
+            "policy_column_table_name": policy_column_table_name,
+            "policy_column_name": policy_column_name,
+        }.items():
+            value = _filter_value(value)
+            if value is not None:
+                params[name] = value
         if order_by is not None:
             params["order_by"] = order_by
         if sort_by is not None:
@@ -364,7 +404,8 @@ def register(mcp: FastMCP) -> None:
         body = _filter_body(filter_tree, timezone)
 
         response = await audit.search_query_audits(settings.auth, params, body)
-        return {"success": True, "data": response, "error": None}
+        data = _checked(response, "The query audit search")
+        return {"success": True, "data": data, "error": None}
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     @log_tool
@@ -375,8 +416,9 @@ def register(mcp: FastMCP) -> None:
             ) -> dict:
         """Get results from a previously triggered query audit search.
 
-        Results may not be immediately available — a 202 response means
-        the search is still processing. Retry after a short wait.
+        `status` is "running" while the search is still going: there are no
+        results yet, so wait a few seconds and call again. Only "complete"
+        with an empty list means nothing matched.
 
         Use this to retrieve results from `search_query_audits`.
         For sidecar audit results, use `get_audit_results` instead.
@@ -395,4 +437,6 @@ def register(mcp: FastMCP) -> None:
 
         response = await audit.get_query_audit_results(
                 settings.auth, search_uuid, params)
-        return {"success": True, "data": response, "error": None}
+        data = _results(
+                response, "Reading the query audit results", "query_audits")
+        return {"success": True, "data": data, "error": None}
