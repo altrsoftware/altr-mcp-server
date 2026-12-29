@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the console's data source drawer and status column show them.
 
 ### Changed
+- **Breaking:** `get_databases`, `get_database_id` and `get_service_users`
+  raise a tool error (MCP `isError`) with the API's reason when the call
+  fails, instead of returning success with the failure inside `data`.
+  `get_databases` and `get_database_id` return `{databases, count}` in
+  `data`, not the API's whole body (`data.data.databases`).
+  `get_database_id` returns only the data sources with that exact name
+  (or, if none, the same name in another case), not every name containing
+  it. `get_service_users` returns `{users}` without `contiguous_id`.
+  Migration: handle the tool error; read `data.databases` instead of
+  `data.data.databases`, and `data.users` for service users.
 - **Breaking:** `revoke_job_decisions` requires `database`, as the API
   does, and revokes the decision recorded at exactly the given scope.
   Migration: pass the database of the decision to revoke.
@@ -63,6 +73,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deactivations.
 
 ### Fixed
+- `get_databases` returned only the first 50 data sources, and
+  `get_service_users` only the first page of service users. Both read
+  every page now. `get_database_id` could miss a data source when more
+  than 50 names contained the one asked for, and no longer does.
+- `create_report_definition` and `update_report_definition` scoped by
+  `database_ids` asked for 100 data sources a page, which the API refuses
+  (it allows 50), so the call failed. They read the list 50 at a time now.
 - `revoke_job_decisions` failed on every call: it sent its scope as query
   parameters, and the API reads it only from the request body.
 - `get_classifiers`, `get_collection_classifiers` and

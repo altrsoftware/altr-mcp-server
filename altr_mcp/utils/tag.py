@@ -3,6 +3,7 @@ import urllib.parse
 from altr_mcp.utils import api
 from altr_mcp.utils import database
 from altr_mcp.settings import get_settings
+from altr_mcp.utils.results import failure
 
 # database_type_enum values on a connected tag.
 SNOWFLAKE = 9
@@ -51,24 +52,13 @@ async def find_database(name: str, database_type: str, auth) -> dict | None:
     The name filter is a contains match, so every page is read for the exact
     one. Raises ValueError when the lookup fails.
     """
-    seen = 0
-    while True:
-        params = {"friendlyDatabaseName": name, "databaseType": database_type,
-                  "offset": seen}
-        response = await database._get_databases(params, auth)
-        if response.get("success") is False:
-            raise ValueError(
-                f"Could not look up data source {name!r}: "
-                f"{response.get('message') or response.get('status_code')}")
-        data = response.get("data") or {}
-        records = data.get("databases") or []
-        for record in records:
-            if (record.get("friendlyDatabaseName") == name
-                    and record.get("databaseType") == database_type):
-                return record
-        seen += len(records)
-        if not records or seen >= (data.get("count") or 0):
-            return None
+    response = await database.list_databases(
+        auth, {"friendlyDatabaseName": name, "databaseType": database_type})
+    if response.get("success") is False:
+        raise ValueError(f"Could not look up data source {name!r}: {failure(response)}")
+    return next((r for r in response["data"]["databases"]
+                 if r.get("friendlyDatabaseName") == name
+                 and r.get("databaseType") == database_type), None)
 
 
 async def delete_altr_tag(tag_group_id: str, auth, ignore_errors: bool = False):

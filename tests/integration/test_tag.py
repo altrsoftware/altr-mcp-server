@@ -109,8 +109,9 @@ DATABRICKS_SOURCE = {"id": 22, "friendlyDatabaseName": "Lake",
 
 def _sources(httpx_mock, *records):
     httpx_mock.add_response(
-        url=DATABASES_URL, json={"success": True, "data": {"databases": list(records)}},
-        is_reusable=True)
+        url=DATABASES_URL, is_reusable=True,
+        json={"success": True,
+              "data": {"databases": list(records), "count": len(records)}})
 
 
 def _connected(httpx_mock):
@@ -220,6 +221,16 @@ async def test_connect_tag_reads_every_page_for_the_exact_name(
     await (await get_tool(mcp, "connect_tag"))(
         data_source="Sales", tag_name="PII", schema_name="S")
     assert json.loads(_sent(httpx_mock, "PUT")[0].content)["database_id"] == 11
+
+
+async def test_connect_tag_raises_when_the_data_source_lookup_fails(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=DATABASES_URL, status_code=403,
+                            json={"message": "Forbidden"})
+    with pytest.raises(
+            REFUSED, match="Could not look up data source 'Sales': HTTP 403: Forbidden"):
+        await (await get_tool(mcp, "connect_tag"))(
+            data_source="Sales", tag_name="PII", schema_name="S")
 
 
 async def test_connect_tag_raises_the_apis_refusal(httpx_mock: HTTPXMock, test_env, mcp):

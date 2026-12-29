@@ -21,7 +21,7 @@ Manage database connections in ALTR. Connect Snowflake and Databricks data sourc
 
 ### get_databases
 
-Discover which databases are connected to ALTR (Snowflake, Databricks, OLTP). Returns connection metadata including database names and IDs. Use `get_database_id` to get the numeric ID required for classification jobs.
+List every data source connected to ALTR, with each one's ID (needed for classification jobs), name, type and connection metadata. The API returns at most 50 a page; the tool reads every page and returns `{databases, count}`.
 
 **Parameters:** None
 
@@ -29,7 +29,7 @@ Discover which databases are connected to ALTR (Snowflake, Databricks, OLTP). Re
 
 ### get_database_id
 
-Get the ALTR database ID for a database name. Required before creating classification jobs.
+Get the ALTR database ID for a database name. Required before creating classification jobs. Returns `{databases, count}` with the data sources named exactly `database_name`, or, if none, those whose name differs only in case. An empty list means no data source has that name.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -39,7 +39,7 @@ Get the ALTR database ID for a database name. Required before creating classific
 
 ### get_service_users
 
-List service users available for database connections. Returns the Snowflake service user IDs `create_database` needs. Service users are Snowflake only; Databricks connects through a service principal.
+List service users available for database connections. Returns `{users}` with every Snowflake service user, across all pages, and the IDs `create_database` needs. Service users are Snowflake only; Databricks connects through a service principal.
 
 **Parameters:** None
 

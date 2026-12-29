@@ -5,8 +5,10 @@ Verifies the {success, data, error} response shape for happy paths.
 """
 import json
 
+import httpx
 import pytest
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pytest_httpx import HTTPXMock
 
 from altr_mcp.tools.database import register
@@ -27,103 +29,184 @@ def mcp():
 
 # ── get_databases ───────────────────────────────────────────────────────
 
-async def test_get_databases_happy_path(httpx_mock: HTTPXMock, test_env, mcp):
-    """get_databases returns {success, data, error} with database list."""
-    httpx_mock.add_response(json={
-        "data": {
-            "databases": [
-                {
-                    "id": 1,
-                    "clientId": "a0a7b846-95d5-4248",
-                    "friendlyDatabaseName": "My Database",
-                    "databaseType": "snowflake_external_functions",
-                    "databaseName": "MYDB",
-                    "databaseUsername": "ALTR_SERVICE_USER",
-                    "SFCount": 10,
-                    "inProgress": 0,
-                    "lastConnectedTime": "2025-06-10T20:00:37.000Z",
-                },
-            ],
-            "count": 1,
-        },
-        "success": True,
-    })
+LIST = f"{BASE}/api/databases"
+SU = "https://test-org.service-user.live.altr.com/v1/services/snowflake/users"
+
+
+def _rows(first, n, name="DB"):
+    return [{"id": i, "friendlyDatabaseName": f"{name} {i}",
+             "databaseType": "snowflake_external_functions"}
+            for i in range(first, first + n)]
+
+
+def _list_page(httpx_mock, rows, count, offset=0, **params):
+    query = {"limit": "50", "offset": str(offset), "sortBy": "id",
+             "orderBy": "asc", **params}
+    httpx_mock.add_response(
+        url=httpx.URL(LIST, params=query),
+        json={"data": {"databases": rows, "count": count}, "success": True})
+
+
+async def test_get_databases_reads_every_page(httpx_mock: HTTPXMock, test_env, mcp):
+    """The API returns at most 50 a page; the tool reads them all."""
+    _list_page(httpx_mock, _rows(1, 50), 120)
+    _list_page(httpx_mock, _rows(51, 50), 120, offset=50)
+    _list_page(httpx_mock, _rows(101, 20), 120, offset=100)
     fn = await get_tool(mcp, "get_databases")
     result = await fn()
-    assert result["success"] is True
     assert result["error"] is None
-    assert "data" in result
+    assert [r["id"] for r in result["data"]["databases"]] == list(range(1, 121))
+    assert result["data"]["count"] == 120
 
 
 async def test_get_databases_empty(httpx_mock: HTTPXMock, test_env, mcp):
-    """get_databases handles empty database list."""
-    httpx_mock.add_response(json={
-        "data": {"databases": [], "count": 0},
-        "success": True,
-    })
+    _list_page(httpx_mock, [], 0)
     fn = await get_tool(mcp, "get_databases")
     result = await fn()
-    assert result["success"] is True
-    assert result["error"] is None
+    assert result["data"] == {"databases": [], "count": 0}
+
+
+async def test_get_databases_stops_on_a_short_listing(httpx_mock: HTTPXMock, test_env, mcp):
+    """A count larger than the rows the API has doesn't loop forever."""
+    _list_page(httpx_mock, _rows(1, 3), 10)
+    _list_page(httpx_mock, [], 10, offset=3)
+    fn = await get_tool(mcp, "get_databases")
+    result = await fn()
+    assert result["data"]["count"] == 3
+
+
+@pytest.mark.parametrize("count", ["n/a", None])
+async def test_get_databases_refuses_a_listing_without_a_count(
+        httpx_mock: HTTPXMock, test_env, mcp, count):
+    """Without a count, a partial list would look complete."""
+    _list_page(httpx_mock, _rows(1, 50), count)
+    fn = await get_tool(mcp, "get_databases")
+    with pytest.raises(ToolError, match="didn't return a data source count"):
+        await fn()
+
+
+async def test_get_databases_reads_a_count_sent_as_text(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _list_page(httpx_mock, _rows(1, 50), "51")
+    _list_page(httpx_mock, _rows(51, 1), "51", offset=50)
+    fn = await get_tool(mcp, "get_databases")
+    result = await fn()
+    assert result["data"]["count"] == 51
+
+
+async def test_get_databases_raises_the_api_reason(httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(status_code=403, json={"message": "Forbidden"})
+    fn = await get_tool(mcp, "get_databases")
+    with pytest.raises(ToolError, match="Could not list data sources: HTTP 403: Forbidden"):
+        await fn()
 
 
 # ── get_database_id ─────────────────────────────────────────────────────
 
-async def test_get_database_id_happy_path(
+async def test_get_database_id_returns_only_the_exact_name(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """get_database_id returns {success, data, error} with database ID info."""
-    httpx_mock.add_response(json={
-        "data": {
-            "databases": [
-                {
-                    "id": 42,
-                    "clientId": "a0a7b846-95d5-4248",
-                    "friendlyDatabaseName": "My Database",
-                    "databaseType": "snowflake_external_functions",
-                    "databaseName": "MYDB",
-                    "databaseUsername": "ALTR_SERVICE_USER",
-                    "SFCount": 5,
-                    "inProgress": 0,
-                    "lastConnectedTime": "2025-06-10T20:00:37.000Z",
-                },
-            ],
-            "count": 1,
-        },
-        "success": True,
-    })
+    """The API's name filter is a contains match; the tool keeps the exact one."""
+    rows = [{"id": 1, "friendlyDatabaseName": "Sales"},
+            {"id": 2, "friendlyDatabaseName": "Sales Archive"},
+            {"id": 3, "friendlyDatabaseName": "sales"}]
+    _list_page(httpx_mock, rows, 3, friendlyDatabaseName="Sales")
     fn = await get_tool(mcp, "get_database_id")
-    result = await fn(database_name="My Database")
-    assert result["success"] is True
-    assert result["error"] is None
-    assert "data" in result
+    result = await fn(database_name="Sales")
+    assert result["data"] == {"databases": [rows[0]], "count": 1}
 
 
-async def test_get_database_id_error_path(
+async def test_get_database_id_falls_back_to_a_case_insensitive_match(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """get_database_id returns success:True with error data payload on 404."""
+    rows = [{"id": 1, "friendlyDatabaseName": "Sales"},
+            {"id": 2, "friendlyDatabaseName": "Sales Archive"}]
+    _list_page(httpx_mock, rows, 2, friendlyDatabaseName="SALES")
+    fn = await get_tool(mcp, "get_database_id")
+    result = await fn(database_name="SALES")
+    assert [r["id"] for r in result["data"]["databases"]] == [1]
+
+
+async def test_get_database_id_finds_a_match_past_the_first_page(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _list_page(httpx_mock, _rows(1, 50, "Sales"), 51, friendlyDatabaseName="Sales")
+    _list_page(httpx_mock, [{"id": 99, "friendlyDatabaseName": "Sales"}], 51,
+               offset=50, friendlyDatabaseName="Sales")
+    fn = await get_tool(mcp, "get_database_id")
+    result = await fn(database_name="Sales")
+    assert [r["id"] for r in result["data"]["databases"]] == [99]
+
+
+async def test_get_database_id_returns_an_empty_list_for_no_match(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    _list_page(httpx_mock, [{"id": 2, "friendlyDatabaseName": "Sales Archive"}], 1,
+               friendlyDatabaseName="Sales")
+    fn = await get_tool(mcp, "get_database_id")
+    result = await fn(database_name="Sales")
+    assert result["data"] == {"databases": [], "count": 0}
+
+
+async def test_get_database_id_raises_the_api_reason(
+        httpx_mock: HTTPXMock, test_env, mcp):
     httpx_mock.add_response(status_code=404)
     fn = await get_tool(mcp, "get_database_id")
-    # 404 -> api.request returns {success: False} dict
-    # Tool wraps: {success: True, data: {success: False, ...}, error: None}
-    result = await fn(database_name="NONEXISTENT_DB")
-    assert result["success"] is True
-    assert result["error"] is None
-    inner = result["data"]
-    assert inner.get("success") is False
+    with pytest.raises(ToolError, match="Could not look up data source 'X': HTTP 404"):
+        await fn(database_name="X")
 
 
 # ── get_service_users ────────────────────────────────────────────────────────
 
-async def test_get_service_users_happy_path(
+def _user(i):
+    return {"user": {"id": f"su-{i}", "display_name": f"SVC_{i}"}}
+
+
+async def test_get_service_users_follows_the_cursor(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """get_service_users returns {success, data, error}."""
-    httpx_mock.add_response(json=[
-        {"serviceUserID": "abc123", "name": "SVC_USER_1"},
-    ])
+    """A page can be empty while a cursor is still returned."""
+    httpx_mock.add_response(url=SU, json={"users": [_user(1)], "contiguous_id": "c1"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c1",
+                            json={"users": [], "contiguous_id": "c2"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c2", json={"users": [_user(2)]})
     fn = await get_tool(mcp, "get_service_users")
     result = await fn()
-    assert result["success"] is True
-    assert result["error"] is None
+    assert result["data"] == {"users": [_user(1), _user(2)]}
+
+
+async def test_get_service_users_refuses_a_repeated_cursor(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=SU, json={"users": [_user(1)], "contiguous_id": "c1"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c1",
+                            json={"users": [_user(2)], "contiguous_id": "c1"})
+    fn = await get_tool(mcp, "get_service_users")
+    with pytest.raises(ToolError, match="paging cursor it had already sent"):
+        await fn()
+
+
+async def test_get_service_users_refuses_a_cursor_cycle(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=SU, json={"users": [], "contiguous_id": "c1"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c1",
+                            json={"users": [], "contiguous_id": "c2"})
+    httpx_mock.add_response(url=f"{SU}?contiguous_id=c2",
+                            json={"users": [], "contiguous_id": "c1"})
+    fn = await get_tool(mcp, "get_service_users")
+    with pytest.raises(ToolError, match="paging cursor it had already sent"):
+        await fn()
+
+
+async def test_get_service_users_refuses_a_body_without_users(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=SU, content=b"<html>OK</html>")
+    fn = await get_tool(mcp, "get_service_users")
+    with pytest.raises(ToolError, match="didn't return a service user list"):
+        await fn()
+
+
+async def test_get_service_users_raises_the_api_reason(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(url=SU, status_code=400,
+                            json={"message": "Malformed contiguous id"})
+    fn = await get_tool(mcp, "get_service_users")
+    with pytest.raises(ToolError, match="HTTP 400: Malformed contiguous id"):
+        await fn()
 
 
 # ── get_database / get_database_status ──────────────────────────────────────
@@ -474,9 +557,8 @@ async def test_database_invalid_json_response(
         headers={"Content-Type": "text/html"},
     )
     fn = await get_tool(mcp, "get_databases")
-    result = await fn()
-    assert result["success"] is True
-    assert "raw" in result["data"]
+    with pytest.raises(ToolError, match="The API didn't return a data source list."):
+        await fn()
 
 
 async def test_database_5xx_retry_exhaustion(
@@ -484,7 +566,5 @@ async def test_database_5xx_retry_exhaustion(
     httpx_mock.add_response(status_code=500)
     httpx_mock.add_response(status_code=500)
     fn = await get_tool(mcp, "get_databases")
-    result = await fn()
-    assert result["success"] is True
-    assert result["data"]["success"] is False
-    assert "Retry exhausted" in result["data"]["message"]
+    with pytest.raises(ToolError, match="Retry exhausted"):
+        await fn()

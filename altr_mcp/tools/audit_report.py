@@ -212,21 +212,11 @@ async def _scope_filters(
     if not database_ids:
         return []
     wanted = {str(i) for i in database_ids}
-    found: set[str] = set()
-    offset = 0
-    while wanted - found:
-        page = await database._get_databases(
-            # Offset paging over an unsorted list can skip a row.
-            {"databaseType": SNOWFLAKE_DB_TYPE, "limit": 100, "offset": offset,
-             "sortBy": "friendlyDatabaseName", "orderBy": "asc"},
-            get_settings().auth)
-        if _failed(page):
-            raise ValueError(f"Could not read the Snowflake databases: {_failure(page)}")
-        rows = (page.get("data") or {}).get("databases") or []
-        found |= {str(r.get("id")) for r in rows} & wanted
-        offset += len(rows)
-        if not rows or offset >= (page.get("data") or {}).get("count", 0):
-            break
+    response = await database.list_databases(
+        get_settings().auth, {"databaseType": SNOWFLAKE_DB_TYPE})
+    if _failed(response):
+        raise ValueError(f"Could not read the Snowflake databases: {_failure(response)}")
+    found = {str(r.get("id")) for r in response["data"]["databases"]} & wanted
     missing = sorted(wanted - found)
     if missing:
         raise ValueError(
