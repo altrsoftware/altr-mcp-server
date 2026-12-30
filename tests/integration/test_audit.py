@@ -5,11 +5,13 @@ Verifies the {success, data, error} response shape and parameter
 passthrough for sidecar / query / system audit families.
 """
 import json
+import traceback
 
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pytest_httpx import HTTPXMock
+from structlog.testing import capture_logs
 
 from altr_mcp.tools.audit import register
 from tests.integration.conftest import get_tool
@@ -404,7 +406,7 @@ async def test_searches_refuse_an_invalid_filter_body(
 
 async def test_search_audits_trims_filter_values(
         httpx_mock: HTTPXMock, test_env, mcp):
-    """The API compares these exactly, so a padded value matches nothing."""
+    """The API matches the whole value, so a padded one matches nothing."""
     httpx_mock.add_response(json={"search_uuid": SEARCH_UUID})
     fn = await get_tool(mcp, "search_audits")
     await fn(consuming_user=" alice ", table_name=["orders ", "  "],
@@ -517,3 +519,23 @@ async def test_a_failed_call_raises_the_api_reason(
     fn = await get_tool(mcp, tool)
     with pytest.raises((ToolError, ValueError), match="HTTP 400: limit is too big"):
         await fn(**args)
+
+
+@pytest.mark.parametrize("kind,op", [("regex", "regex"), ("CIDR", "cidr")])
+@pytest.mark.parametrize("tool,args", SEARCH_TOOLS)
+async def test_a_rejected_search_term_is_not_quoted(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, kind, op):
+    """The API's reason repeats the term, which the logs redact elsewhere."""
+    httpx_mock.add_response(status_code=400, json={
+        "error": f'filter: op "{op}": invalid {kind} "SECRET\n-123(": bad value'})
+    fn = await get_tool(mcp, tool)
+    tree = {"op": op, "dimension": "user", "string_value": "SECRET\n-123("}
+    with capture_logs() as logs, \
+            pytest.raises((ToolError, ValueError), match=f"invalid {kind}") as e:
+        await fn(filter_tree=tree, **args)
+    failed = [log for log in logs if log["event"] == "tool_failed"]
+    assert len(failed) == 1
+    # The traceback is logged with the event.
+    seen = repr(failed) + "".join(traceback.format_exception(e.value))
+    leaked = [part for part in ("SECRET", "-123") if part in seen]
+    assert leaked == []

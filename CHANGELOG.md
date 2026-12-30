@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the six audit tools raise the API's error instead of
   returning it inside a `success: true` result, and `get_audit_results` and
   `get_query_audit_results` leave out `audits` / `query_audits` while the
-  search runs. Migration: handle the tool error (MCP `isError`) where you
+  search runs. A 200 that isn't an audit response is refused. Migration: handle the tool error (MCP `isError`) where you
   checked `data.success`, and check `data.status` before reading the list.
 - **Breaking:** `list_altr_managed_classifiers` no longer takes `limit` and
   `contiguous_id`. The API ignores them and returns the whole collection.

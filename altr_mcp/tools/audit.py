@@ -1,3 +1,5 @@
+import re
+
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from altr_mcp.utils.logging import log_tool
@@ -5,6 +7,10 @@ from altr_mcp.settings import get_settings
 from altr_mcp.utils import audit
 from altr_mcp.utils.filter_tree import parse_filter_tree, uses_dimension
 from altr_mcp.utils.results import failure
+
+
+# The API quotes a rejected regex or CIDR, and search terms stay out of the logs.
+_QUOTED_TERM = re.compile(r"(invalid (?:regex|CIDR)) .*", re.DOTALL)
 
 
 def _filter_body(filter_tree, timezone) -> dict | None:
@@ -31,7 +37,7 @@ def _filter_body(filter_tree, timezone) -> dict | None:
 def _filter_value(value):
     """A search filter trimmed as the console does, or None when blank.
 
-    The API compares these exactly, so a padded value matches nothing.
+    The API matches the whole value, so a padded one matches nothing.
     """
     if isinstance(value, list):
         return [v for v in map(_filter_value, value) if v is not None] or None
@@ -44,6 +50,7 @@ def _checked(response, action: str):
     """The response, or a raise with the API's reason when the call failed."""
     reason = failure(response, read_error=True)
     if reason is not None:
+        reason = _QUOTED_TERM.sub(r"\1", reason)
         raise ValueError(f"{action} failed: {reason}")
     return response
 
