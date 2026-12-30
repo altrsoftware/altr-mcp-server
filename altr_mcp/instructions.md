@@ -31,7 +31,8 @@ consistent meaning:
   trigger_               start an asynchronous operation
   search_                start an audit query; retrieve results with the
                          matching get_*_results tool, using the search_uuid
-                         or token it returns
+                         or token it returns, and call it again until its
+                         status is "complete" ("running" has no results yet)
 
 Two things this table does not cover. Verbs outside this table —
 acknowledge_, approve_, deny_, cancel_, confirm_, archive_, restore_,

@@ -30,3 +30,14 @@ from altr_mcp.utils.results import failure
 ])
 def test_failure(response, expected):
     assert failure(response) == expected
+
+
+@pytest.mark.parametrize("body,read_error,expected", [
+    ('{"error": "limit is too big"}', True, "HTTP 400: limit is too big"),
+    ('{"error": "limit is too big"}', False, "HTTP 400"),
+    ('{"message": "in use", "error": "Conflict"}', True, "HTTP 400: in use"),
+    ('{"error": {"value": "x"}}', True, "HTTP 400"),
+])
+def test_a_text_error_is_read_only_when_asked(body, read_error, expected):
+    response = {"success": False, "status_code": 400, "body": body}
+    assert failure(response, read_error=read_error) == expected

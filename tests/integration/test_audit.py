@@ -5,11 +5,13 @@ Verifies the {success, data, error} response shape and parameter
 passthrough for sidecar / query / system audit families.
 """
 import json
+import traceback
 
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pytest_httpx import HTTPXMock
+from structlog.testing import capture_logs
 
 from altr_mcp.tools.audit import register
 from tests.integration.conftest import get_tool
@@ -23,6 +25,9 @@ def mcp():
 
 
 SEARCH_UUID = "search-uuid-1234"
+SYSTEM_DONE = {"success": True, "data": {
+    "token": "tok", "moreData": False, "data": []}}
+SYSTEM_RUNNING = {"success": True, "data": {"token": "tok"}}
 
 
 # ── search_audits ───────────────────────────────────────────────────────
@@ -247,7 +252,7 @@ async def test_get_query_audit_results_happy_path(
         httpx_mock: HTTPXMock, test_env, mcp):
     """get_query_audit_results returns {success, data, error} with rows."""
     httpx_mock.add_response(json={
-        "rows": [],
+        "query_audits": [],
         "next_page_token": None,
     })
     fn = await get_tool(mcp, "get_query_audit_results")
@@ -260,7 +265,7 @@ async def test_get_query_audit_results_happy_path(
 async def test_get_query_audit_results_with_pagination_token(
         httpx_mock: HTTPXMock, test_env, mcp):
     """get_query_audit_results forwards next_page_token."""
-    httpx_mock.add_response(json={"rows": [], "next_page_token": None})
+    httpx_mock.add_response(json={"query_audits": [], "next_page_token": None})
     fn = await get_tool(mcp, "get_query_audit_results")
     result = await fn(
         search_uuid=SEARCH_UUID,
@@ -277,11 +282,7 @@ async def test_get_query_audit_results_with_pagination_token(
 async def test_search_system_audits_happy_path(
         httpx_mock: HTTPXMock, test_env, mcp):
     """search_system_audits returns {success, data, error} with token."""
-    httpx_mock.add_response(json={
-        "token": "system-audit-token-001",
-        "moreData": False,
-        "results": [],
-    })
+    httpx_mock.add_response(json=SYSTEM_DONE)
     fn = await get_tool(mcp, "search_system_audits")
     result = await fn(category="API Keys")
     assert result["success"] is True
@@ -292,7 +293,7 @@ async def test_search_system_audits_happy_path(
 async def test_search_system_audits_with_all_filters(
         httpx_mock: HTTPXMock, test_env, mcp):
     """search_system_audits forwards limit, offset, wait, from/to dates."""
-    httpx_mock.add_response(json={"token": "tok-1"})
+    httpx_mock.add_response(status_code=202, json=SYSTEM_RUNNING)
     fn = await get_tool(mcp, "search_system_audits")
     result = await fn(
         category="Data Sources",
@@ -321,11 +322,7 @@ async def test_search_system_audits_with_all_filters(
 async def test_get_system_audit_results_happy_path(
         httpx_mock: HTTPXMock, test_env, mcp):
     """get_system_audit_results returns {success, data, error}."""
-    httpx_mock.add_response(json={
-        "results": [],
-        "moreData": False,
-        "token": "tok-next",
-    })
+    httpx_mock.add_response(json=SYSTEM_DONE)
     fn = await get_tool(mcp, "get_system_audit_results")
     result = await fn(token="some-token")
     assert result["success"] is True
@@ -336,7 +333,7 @@ async def test_get_system_audit_results_happy_path(
 async def test_get_system_audit_results_url_encodes_token(
         httpx_mock: HTTPXMock, test_env, mcp):
     """get_system_audit_results URL-encodes the token in the path."""
-    httpx_mock.add_response(json={"results": [], "moreData": False})
+    httpx_mock.add_response(json=SYSTEM_DONE)
     fn = await get_tool(mcp, "get_system_audit_results")
     raw_token = "tok with spaces/and+slashes"
     result = await fn(token=raw_token)
@@ -405,14 +402,140 @@ async def test_searches_refuse_an_invalid_filter_body(
     assert not httpx_mock.get_requests()
 
 
+# ── filter values ───────────────────────────────────────────────────────
+
+async def test_search_audits_trims_filter_values(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    """The API matches the whole value, so a padded one matches nothing."""
+    httpx_mock.add_response(json={"search_uuid": SEARCH_UUID})
+    fn = await get_tool(mcp, "search_audits")
+    await fn(consuming_user=" alice ", table_name=["orders ", "  "],
+             schema_name="  ", repo_name=[" "],
+             statement_text_contains=" FROM ")
+    params = httpx_mock.get_request().url.params
+    assert params.get_list("consuming_user") == ["alice"]
+    assert params.get_list("table_name") == ["orders"]
+    assert "schema_name" not in params
+    assert "repo_name" not in params
+    assert params["statement_text_contains"] == " FROM "
+
+
+async def test_search_query_audits_trims_filter_values(
+        httpx_mock: HTTPXMock, test_env, mcp):
+    httpx_mock.add_response(json={"search_uuid": SEARCH_UUID})
+    fn = await get_tool(mcp, "search_query_audits")
+    await fn(executing_user=" alice ", policy_tag_name=" ")
+    params = httpx_mock.get_request().url.params
+    assert params["executing_user"] == "alice"
+    assert "policy_tag_name" not in params
+
+
+# ── running and complete searches ───────────────────────────────────────
+
+RESULT_TOOLS = [
+    ("get_audit_results", {"search_uuid": SEARCH_UUID}, "audits"),
+    ("get_query_audit_results", {"search_uuid": SEARCH_UUID}, "query_audits"),
+]
+SYSTEM_TOOLS = [
+    ("search_system_audits", {"category": "Key Management"}),
+    ("get_system_audit_results", {"token": "tok"}),
+]
+
+
+@pytest.mark.parametrize("rows", [None, []])
+@pytest.mark.parametrize("tool,args,key", RESULT_TOOLS)
+async def test_a_running_search_has_no_audit_list(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, key, rows):
+    """The API's 202 body has no audits, like an empty result."""
+    httpx_mock.add_response(status_code=202, json={key: rows})
+    fn = await get_tool(mcp, tool)
+    assert (await fn(**args))["data"] == {"status": "running"}
+
+
+@pytest.mark.parametrize("tool,args,key", RESULT_TOOLS)
+async def test_a_complete_search_keeps_the_api_body(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, key):
+    httpx_mock.add_response(json={key: [], "next_page_token": "p2"})
+    fn = await get_tool(mcp, tool)
+    assert (await fn(**args))["data"] == {
+        "status": "complete", key: [], "next_page_token": "p2"}
+
+
+@pytest.mark.parametrize("tool,args", SYSTEM_TOOLS)
+async def test_system_audits_report_their_status(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args):
+    fn = await get_tool(mcp, tool)
+    httpx_mock.add_response(status_code=202, json=SYSTEM_RUNNING)
+    assert (await fn(**args))["data"] == {"status": "running", **SYSTEM_RUNNING}
+    httpx_mock.add_response(json=SYSTEM_DONE)
+    assert (await fn(**args))["data"] == {"status": "complete", **SYSTEM_DONE}
+
+
+@pytest.mark.parametrize("body", [
+    {"text": "<html>sign in</html>"}, {"json": {"data": None}}, {"json": {}}])
+@pytest.mark.parametrize(
+    "tool,args", [t[:2] for t in RESULT_TOOLS] + SYSTEM_TOOLS)
+async def test_a_200_without_an_audit_list_is_refused(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, body):
+    httpx_mock.add_response(**body)
+    fn = await get_tool(mcp, tool)
+    with pytest.raises((ToolError, ValueError), match="didn't return an audit list"):
+        await fn(**args)
+
+
+@pytest.mark.parametrize("tool,path", [
+    ("get_audit_results", "/v1/audits/a%2Fb%3Fc"),
+    ("get_query_audit_results", "/v1/query-audits/results/a%2Fb%3Fc")])
+async def test_the_search_uuid_is_url_encoded(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, path):
+    httpx_mock.add_response(json={"audits": [], "query_audits": []})
+    fn = await get_tool(mcp, tool)
+    await fn(search_uuid="a/b?c")
+    assert httpx_mock.get_request().url.raw_path.decode().endswith(path)
+
+
 # ── error path ──────────────────────────────────────────────────────────
 
-async def test_audit_error_path(httpx_mock: HTTPXMock, test_env, mcp):
-    """audit tools return error data on HTTP failure."""
-    httpx_mock.add_response(status_code=404)
-    fn = await get_tool(mcp, "get_audit_results")
-    result = await fn(search_uuid="nonexistent-uuid")
-    assert result["success"] is True
-    assert result["error"] is None
-    inner = result["data"]
-    assert inner.get("success") is False
+SEARCH_TOOLS = [("search_audits", {}), ("search_query_audits", {})]
+
+
+@pytest.mark.parametrize("tool,args", SEARCH_TOOLS)
+async def test_a_search_without_a_search_uuid_is_refused(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args):
+    httpx_mock.add_response(text="<html>sign in</html>")
+    fn = await get_tool(mcp, tool)
+    with pytest.raises((ToolError, ValueError), match="didn't return a search_uuid"):
+        await fn(**args)
+
+
+@pytest.mark.parametrize("tool,args,body", [
+    *[(*t[:2], {"error": "limit is too big"}) for t in SEARCH_TOOLS + RESULT_TOOLS],
+    *[(*t, {"success": False, "data": {"message": "limit is too big"}})
+      for t in SYSTEM_TOOLS]])
+async def test_a_failed_call_raises_the_api_reason(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, body):
+    """Each API sends its reason under a different key."""
+    httpx_mock.add_response(status_code=400, json=body)
+    fn = await get_tool(mcp, tool)
+    with pytest.raises((ToolError, ValueError), match="HTTP 400: limit is too big"):
+        await fn(**args)
+
+
+@pytest.mark.parametrize("kind,op", [("regex", "regex"), ("CIDR", "cidr")])
+@pytest.mark.parametrize("tool,args", SEARCH_TOOLS)
+async def test_a_rejected_search_term_is_not_quoted(
+        httpx_mock: HTTPXMock, test_env, mcp, tool, args, kind, op):
+    """The API's reason repeats the term, which the logs redact elsewhere."""
+    httpx_mock.add_response(status_code=400, json={
+        "error": f'filter: op "{op}": invalid {kind} "SECRET\n-123(": bad value'})
+    fn = await get_tool(mcp, tool)
+    tree = {"op": op, "dimension": "user", "string_value": "SECRET\n-123("}
+    with capture_logs() as logs, \
+            pytest.raises((ToolError, ValueError), match=f"invalid {kind}") as e:
+        await fn(filter_tree=tree, **args)
+    failed = [log for log in logs if log["event"] == "tool_failed"]
+    assert len(failed) == 1
+    # The traceback is logged with the event.
+    seen = repr(failed) + "".join(traceback.format_exception(e.value))
+    leaked = [part for part in ("SECRET", "-123") if part in seen]
+    assert leaked == []

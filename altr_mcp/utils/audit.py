@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from altr_mcp.utils import api
 from altr_mcp.settings import get_settings
 
@@ -14,8 +16,8 @@ async def search_audits(auth, params: dict, body: dict | None = None) -> dict:
 
 
 async def get_audit_results(auth, search_uuid: str, params: dict) -> dict:
-    url = f"{_base()}/{search_uuid}"
-    return await api.request("GET", url, auth, params)
+    url = f"{_base()}/{quote(search_uuid, safe='')}"
+    return await api.request("GET", url, auth, params, with_status=True)
 
 
 # ── System audits (MAPI) ─────────────────────────────────────────────────────
@@ -26,14 +28,12 @@ def _system_audits_base():
 
 async def search_system_audits(auth, params: dict) -> dict:
     url = f"{_system_audits_base()}/start"
-    return await api.request("POST", url, auth, params)
+    return await api.request("POST", url, auth, params, with_status=True)
 
 
 async def get_system_audit_results(auth, token: str) -> dict:
-    import urllib.parse
-    encoded_token = urllib.parse.quote(token, safe='')
-    url = f"{_system_audits_base()}/result/{encoded_token}"
-    return await api.request("GET", url, auth, {})
+    url = f"{_system_audits_base()}/result/{quote(token, safe='')}"
+    return await api.request("GET", url, auth, {}, with_status=True)
 
 
 # ── Query audits (Snowflake tag/column masking) ─────────────────────────────
@@ -50,5 +50,5 @@ async def search_query_audits(
 
 async def get_query_audit_results(
         auth, search_uuid: str, params: dict) -> dict:
-    url = f"{_query_audits_base()}/results/{search_uuid}"
-    return await api.request("GET", url, auth, params)
+    url = f"{_query_audits_base()}/results/{quote(search_uuid, safe='')}"
+    return await api.request("GET", url, auth, params, with_status=True)

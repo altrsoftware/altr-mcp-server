@@ -41,6 +41,14 @@ async def test_dict_json_returned_as_is(httpx_mock: HTTPXMock, env):
     assert result == {"success": True, "data": {"k": "v"}}
 
 
+async def test_with_status_adds_the_status_code(httpx_mock: HTTPXMock, env):
+    """A 202 can carry the same body as a 200, so the caller asks for the code."""
+    httpx_mock.add_response(status_code=202, json={"audits": []})
+    result = await request(
+        "GET", "https://api.example.com/x", None, {}, with_status=True)
+    assert result == {"audits": [], "status_code": 202}
+
+
 async def test_non_dict_json_is_wrapped(httpx_mock: HTTPXMock, env):
     """A JSON array (non-dict) body is wrapped under a data key."""
     httpx_mock.add_response(json=[{"id": 1}, {"id": 2}])
